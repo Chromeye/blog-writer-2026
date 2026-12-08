@@ -111,3 +111,14 @@ async def test_failure_logged_without_key(relay, caplog):
         await CrawlFarmFetcher(relay.url, "secret-key").fetch(["https://a.example"])
     assert "https://a.example" in caplog.text
     assert "secret-key" not in caplog.text
+
+
+async def test_non_object_body_is_isolated(relay):
+    relay.replies.append(web.json_response(["not", "an", "object"]))
+    relay.reply_json({"statusCode": 200, "html": "<p>ok</p>", "finalUrl": "https://b.example"})
+    pages = await CrawlFarmFetcher(relay.url, "k", max_concurrency=1).fetch(
+        ["https://a.example", "https://b.example"]
+    )
+    assert set(pages) == {"https://a.example", "https://b.example"}
+    assert pages["https://a.example"].doc_type == "error"
+    assert pages["https://b.example"].doc_type == "html"

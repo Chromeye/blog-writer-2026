@@ -48,6 +48,10 @@ class CrawlFarmFetcher(PageFetcher):
             logger.warning("Crawl farm fetch failed for %s: %s", url, exc)
             return failed
 
+        if not isinstance(data, dict):
+            logger.warning("Crawl farm returned a non-object body for %s", url)
+            return failed
+
         status = data.get("statusCode")
         if not (isinstance(status, int) and (200 <= status < 300 or status == 304)):
             logger.warning("Crawl farm site error for %s: status %s", url, status)
