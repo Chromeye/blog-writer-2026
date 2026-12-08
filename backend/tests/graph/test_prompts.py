@@ -124,12 +124,18 @@ def test_write_with_feedback_prompt():
 
 
 def test_router_prompt():
-    opts = [{"id": "retry", "label": "Retry"}, {"id": "cancel", "label": "Cancel"}]
+    opts = [
+        {"id": "change_topic", "label": "Change topic", "needs_text": True},
+        {"id": "retry", "label": "Retry"},
+        {"id": "cancel", "label": "Cancel"},
+    ]
     msgs = router_prompt("Nothing found.", opts, "try again please")
     _shape(msgs)
     assert "feedback" in msgs[0]["content"]
+    assert "text" in msgs[0]["content"]
     u = msgs[1]["content"]
-    assert "retry: Retry" in u and "cancel: Cancel" in u
+    assert "retry: Retry\n" in u and "cancel: Cancel\n" in u
+    assert "change_topic: Change topic (needs text)" in u
     assert "Nothing found." in u and "try again please" in u
 
 
@@ -152,6 +158,8 @@ def test_schemas():
     assert ArticlePlan(has_enough_material=True, plan="p").questions == []
     assert DocAnalysis(verdict="write").questions == []
     assert RoutedReply(option="retry").option == "retry"
+    assert RoutedReply(option="retry").text is None
+    assert RoutedReply(option="change_topic", text="AI").text == "AI"
     assert ResearchQueries(queries=["a"]).queries == ["a"]
     try:
         ResearchQueries(queries=list("abcdef"))

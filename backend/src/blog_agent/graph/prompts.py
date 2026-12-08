@@ -67,6 +67,10 @@ class RoutedReply(BaseModel):
     option: str = Field(
         description="The id of the option the editor chose, or 'feedback' if the reply is not a choice."
     )
+    text: str | None = Field(
+        default=None,
+        description="The new topic or the feedback, extracted from the editor's reply, only when the chosen option needs text.",
+    )
 
 
 # --- helpers -----------------------------------------------------------------
@@ -324,8 +328,15 @@ def router_prompt(
 ) -> list[Message]:
     system = """You map an editor's chat reply to one of the options they were offered.
 Answer with exactly one option id. If the reply is not a choice of any option
-(for example it gives new instructions or comments), answer 'feedback'."""
-    option_lines = "\n".join(f"{o['id']}: {o['label']}" for o in options)
+(for example it gives new instructions or comments), answer 'feedback'.
+Options marked (needs text) also need text: when you choose one of them, put in
+'text' only what the option needs, taken from the reply (for example just the new
+topic, or just the feedback), without the rest of the sentence. If the reply does
+not contain it, leave 'text' empty. For every other answer leave 'text' empty."""
+    option_lines = "\n".join(
+        f"{o['id']}: {o['label']}" + (" (needs text)" if o.get("needs_text") else "")
+        for o in options
+    )
     user = f"""Options:
 {option_lines}
 

@@ -204,6 +204,31 @@ async def test_resolve_unknown_option_without_text_is_none():
     assert llm.calls == []
 
 
+async def test_resolve_routed_needs_text_option_uses_extracted_text():
+    routed = RoutedReply(option="change_topic", text="  AI in retail ")
+    llm = FakeLLM({"router": [ok(parsed=routed)]})
+    got = await resolve_reply(
+        {"text": "can we switch the topic to AI in retail?"}, _q(), llm
+    )
+    assert got == HumanChoice(CHANGE_TOPIC, "AI in retail")
+
+
+async def test_resolve_routed_needs_text_option_without_text_is_none():
+    for extracted in [None, "   "]:
+        routed = RoutedReply(option="change_topic", text=extracted)
+        llm = FakeLLM({"router": [ok(parsed=routed)]})
+        assert (
+            await resolve_reply({"text": "can we change the topic?"}, _q(), llm) is None
+        )
+
+
+async def test_resolve_routed_plain_option_keeps_full_reply_text():
+    routed = RoutedReply(option="retry", text="ignored")
+    llm = FakeLLM({"router": [ok(parsed=routed)]})
+    got = await resolve_reply({"text": "just try again"}, _q(), llm)
+    assert got == HumanChoice(RETRY, "just try again")
+
+
 async def test_resolve_router_answer_not_allowed_is_none():
     llm = FakeLLM({"router": [ok(parsed=RoutedReply(option="banana"))]})
     assert await resolve_reply({"text": "hmm"}, _q(), llm) is None
@@ -426,14 +451,16 @@ async def test_handler_command_is_not_mutated():
 # --- gate inside a subgraph, handler jumping to the parent ------------------
 
 
-async def test_parent_handler_from_subgraph_gate():
-    def to_parent(state, choice, ctx):
-        return Command(
-            graph=Command.PARENT, goto="restarted", update={"user_topic": choice.text}
-        )
+def _to_parent(state, choice, ctx):
+    return Command(
+        graph=Command.PARENT, goto="restarted", update={"user_topic": choice.text}
+    )
+
+
+def build_two_level():
 
     sub = StateGraph(CommonState)
-    sub.add_node("sub_gate", make_gate("sub_gate", {"max_cycles": to_parent}))
+    sub.add_node("sub_gate", make_gate("sub_gate", {"max_cycles": _to_parent}))
     sub.add_node("sub_after", lambda s: {"final_article": "subgraph continued"})
     sub.add_edge(START, "sub_gate")
     sub.add_edge("sub_after", END)
@@ -451,9 +478,11 @@ async def test_parent_handler_from_subgraph_gate():
     parent.add_edge("ask", "sub")
     parent.add_edge("sub", END)
     parent.add_edge("restarted", END)
-    g = parent.compile(checkpointer=InMemorySaver())
+    return parent.compile(checkpointer=InMemorySaver())
 
-    cfg, ctx = _cfg(), make_ctx()
+
+async def test_parent_handler_from_subgraph_gate():
+    g, cfg, ctx = build_two_level(), _cfg(), make_ctx()
     out = await g.ainvoke({"user_topic": "t"}, cfg, context=ctx)
     assert out["__interrupt__"][0].value["kind"] == "max_cycles"
     out = await g.ainvoke(
@@ -466,3 +495,27 @@ async def test_parent_handler_from_subgraph_gate():
     assert out["pending"] is None
     assert out["chat_history"][-1]["text"] == "AI in retail"
     assert out["chat_history"][-1]["in_reply_to"] == "max_cycles"
+
+
+async def test_parent_handler_keeps_reask_turns_from_subgraph():
+    g, cfg, ctx = build_two_level(), _cfg(), make_ctx()
+    hi = {"id": "hi", "text": "hi", "author": None, "in_reply_to": "plan_approval"}
+    await g.ainvoke({"user_topic": "t", "chat_history": [hi]}, cfg, context=ctx)
+    out = await g.ainvoke(Command(resume={"option": "change_topic"}), cfg, context=ctx)
+    assert out["__interrupt__"][0].value["message"].startswith("I need a bit more")
+    out = await g.ainvoke(
+        Command(resume={"option": "change_topic", "text": "AI in retail"}),
+        cfg,
+        context=ctx,
+    )
+    assert out["final_article"] == "restarted"
+    assert [t["text"] for t in out["chat_history"]] == [
+        "hi",
+        "Change topic",
+        "AI in retail",
+    ]
+    assert [t["in_reply_to"] for t in out["chat_history"][1:]] == [
+        "max_cycles",
+        "max_cycles",
+    ]
+    assert len({t["id"] for t in out["chat_history"]}) == 3

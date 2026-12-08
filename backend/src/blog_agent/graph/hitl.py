@@ -145,7 +145,17 @@ async def resolve_reply(
     except LLMOutputError:
         log.warning("reply router produced no usable output; asking again")
         return None
-    answer = res.parsed.option.strip() if isinstance(res.parsed, RoutedReply) else None
+    routed = res.parsed if isinstance(res.parsed, RoutedReply) else None
+    answer = routed.option.strip() if routed else None
+    if routed and answer in {o["id"] for o in q["options"] if o.get("needs_text")}:
+        # Only the extracted part (e.g. the new topic) is the option's text.
+        extracted = _clean(routed.text)
+        if extracted is None:
+            log.info(
+                "reply router chose %r without the text it needs; asking again", answer
+            )
+            return None
+        return HumanChoice(answer, extracted)
     if answer in ids or answer == FEEDBACK:
         return HumanChoice(answer, text)
     log.info("reply router answered %r, not an offered option; asking again", answer)
@@ -156,14 +166,17 @@ def _label(q: PendingQuestion, option_id: str | None) -> str | None:
     return next((o["label"] for o in q["options"] if o["id"] == option_id), None)
 
 
-def _answered(cmd: Command, turn: ChatTurn) -> Command:
+def _answered(cmd: Command, turn: ChatTurn, state: dict) -> Command:
     """A copy of the handler's command that also records the reply and clears `pending`.
 
-    For a `Command.PARENT` command this lands in the parent graph's state.
+    For a `Command.PARENT` command this lands in the parent graph's state, and the
+    subgraph's own state is discarded. So the whole subgraph history goes along
+    (e.g. turns from re-asks); `history_reducer` drops what the parent already has.
     A handler that sets `pending` itself keeps its value.
     """
     update = dict(cmd.update or {})
-    update["chat_history"] = [turn, *update.get("chat_history", [])]
+    earlier = (state.get("chat_history") or []) if cmd.graph == Command.PARENT else []
+    update["chat_history"] = [*earlier, turn, *update.get("chat_history", [])]
     update.setdefault("pending", None)
     return replace(cmd, update=update)
 
@@ -211,6 +224,6 @@ def make_gate(name: str, handlers: Mapping[GateKind, Handler]) -> Callable:
                 goto=name,
                 update={"pending": {**q, "message": message}, "chat_history": [turn]},
             )
-        return _answered(cmd, turn)
+        return _answered(cmd, turn, state)
 
     return gate
