@@ -135,6 +135,6 @@ Details in `docs/plans/2026-12-07-technical-design.md`.
 ## Next steps
 
 1. ~~Choose the stack~~ Done. 2. ~~Write the technical design~~ Done and approved.
-3. ~~Plan 1 review~~ Done 2026-12-08. **Execution: subagent-driven, one task at a time, review after each task** (superpowers:subagent-driven-development). **Resume here:** when the owner says go, commit the uncommitted doc changes (design §4/§6/§7/§12, CLAUDE.md, `docs/reference/`, Plan 1) and start at Task 1. Plans 2 (API + persistence + run manager), 3 (Next.js UI), 4 (deployment) are written after Plan 1 is built.
+3. ~~Plan 1 review~~ Done 2026-12-08. **Execution: subagent-driven, one task at a time, review after each task** (superpowers:subagent-driven-development). **Resume here:** when the owner says go, start at Task 1. All docs are committed and pushed to `origin/main` (https://github.com/Chromeye/blog-writer-2026, public). Plans 2 (API + persistence + run manager), 3 (Next.js UI), 4 (deployment) are written after Plan 1 is built.
 4. **Build in this order:** graph package + LLM wrapper (empty-output handling) + checkpointer → interrupts for the recoverable failures and plan approval → API → UI screens in DESIGN.md order (Home, New Article states, Article View, Settings) → local full-stack profile → office host migration.
 5. Before live testing: a `.env` with `TONE_SAMPLES_DIR` (→ `blog_samples/`), the local model server URL, Tavily and crawl-farm keys, and a `models.json`.
