@@ -3,15 +3,20 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from blog_agent.cli import drive, parse_answer
 from blog_agent.graph.build import build_graph
-from blog_agent.graph.hitl import NO_RELEVANT_OPTIONS, PLAN_OPTIONS
+from blog_agent.graph.hitl import NO_RELEVANT_OPTIONS, PLAN_OPTIONS, REASK_PREFIX
+from blog_agent.graph.prompts import RoutedReply
+from blog_agent.llm.types import EmptyLLMOutput
 from tests.fakes import FakeLLM, make_ctx, make_hit, ok
 from tests.graph.test_build import (
     INPUT,
+    WRITE_VERDICT,
     FlakySearch,
     calls,
     ctx_for,
     gen,
     good_hit,
+    plan,
+    prompt_text,
     script,
     sel,
 )
@@ -160,6 +165,73 @@ async def test_needs_text_option_asks_for_text_and_stop_then_resume(tmp_path):
         "[stage 3/6] Writing the article",
     ]
     assert (tmp_path / "t4.md").read_text() == "ARTICLE"
+
+
+async def test_failure_inside_a_gate_resumes_without_asking_again(tmp_path):
+    """The router fails after the reply: resume replays that reply, not a new one."""
+    llm_script = script(
+        router=[ConnectionError("router down"), ok(parsed=RoutedReply(option="feedback"))],
+        analyser=[plan("PLAN-ONE"), plan("PLAN-TWO"), WRITE_VERDICT],
+    )
+    ctx = ctx_for(llm_script)
+    g = build_graph(InMemorySaver())
+    code, out, _ = await run(
+        g, ctx, "t7", INPUT, "shorter please", articles_dir=tmp_path
+    )
+    assert code == 1
+    assert out[-2:] == [
+        "Failed at stage 2: router down",
+        f"Resume with: {RESUME.format('t7')}",
+    ]
+
+    code, out, ask = await run(g, ctx, "t7", None, "1", "", articles_dir=tmp_path)
+    assert code == 0
+    # The first thing asked is the regenerated plan, not the one already answered.
+    assert "PLAN-ONE" not in out
+    assert out.index("PLAN-TWO") < out.index("  1. Approve plan")
+    assert out.count("  1. Approve plan") == 1
+    assert len(ask.prompts) == 2  # approve, then the empty line at the finished article
+    # The stored reply went to the router once more, and was not reused after that.
+    assert [prompt_text(c).count("shorter please") for c in calls(ctx, "router")] == [
+        1,
+        1,
+    ]
+    assert len(calls(ctx, "analyser")) == 3
+    assert (tmp_path / "t7.md").read_text() == "ARTICLE"
+
+
+async def test_resume_after_a_failure_does_not_reuse_the_last_answer(tmp_path):
+    """Approve, then write_check fails; resumed, its next question is asked afresh."""
+    llm_script = script(
+        analyser=[
+            plan(),
+            ConnectionError("net down"),
+            EmptyLLMOutput("analyser"),
+            WRITE_VERDICT,
+        ]
+    )
+    ctx = ctx_for(llm_script)
+    g = build_graph(InMemorySaver())
+    code, out, _ = await run(g, ctx, "t9", INPUT, "1", articles_dir=tmp_path)
+    assert (code, out[-2]) == (1, "Failed at stage 3: net down")
+
+    code, out, ask = await run(g, ctx, "t9", None, "1", "", articles_dir=tmp_path)
+    assert code == 0
+    assert "  2. Retry without thinking" in out
+    assert not any(line.startswith(REASK_PREFIX) for line in out)
+    assert len(ask.prompts) == 2
+    assert (tmp_path / "t9.md").read_text() == "ARTICLE"
+
+
+async def test_resume_after_cancel_does_not_ask_again(tmp_path):
+    ctx = ctx_for(script(), [[make_hit("https://a.example/1", 0.1)]])
+    g = build_graph(InMemorySaver())
+    code, out, _ = await run(g, ctx, "t8", INPUT, "4", articles_dir=tmp_path)
+    assert (code, out[-1]) == (0, "Cancelled.")
+
+    code, out, ask = await run(g, ctx, "t8", None, articles_dir=tmp_path)
+    assert (code, out[-1]) == (0, "Cancelled.")
+    assert ask.prompts == []
 
 
 async def test_empty_answer_is_asked_again(tmp_path):

@@ -24,7 +24,7 @@ from blog_agent.config import REPO_ROOT, EnvSettings, load_env_file, load_settin
 from blog_agent.factory import build_context
 from blog_agent.graph.build import build_graph
 from blog_agent.graph.context import RunContext, RunParams
-from blog_agent.graph.hitl import HumanReply, RunCancelled
+from blog_agent.graph.hitl import NO_REPLY, HumanReply, RunCancelled
 from blog_agent.graph.state import Option, PendingQuestion
 from blog_agent.llm.registry import (
     ModelChoice,
@@ -84,6 +84,15 @@ def _snapshot_stage(snapshot: StateSnapshot) -> int | None:
         if stage is not None:
             return stage
     return None
+
+
+def _has_failed_task(snapshot: StateSnapshot) -> bool:
+    """Whether a task, in this graph or a subgraph, stopped with an error."""
+    return any(
+        task.error is not None
+        or (isinstance(task.state, StateSnapshot) and _has_failed_task(task.state))
+        for task in snapshot.tasks
+    )
 
 
 def _event_line(event: dict) -> str:
@@ -223,9 +232,12 @@ async def drive(
         if not started:
             out(f"No run found for thread {thread_id}.")
             return 1
-        if snapshot.interrupts:
+        if snapshot.interrupts and not _has_failed_task(snapshot):
             graph_input = _ASK_FIRST
         else:  # stopped or failed mid-run: continue from the last checkpoint
+            # A gate that failed after its reply replays that reply; NO_REPLY only
+            # replaces the reply stored for the run, so no later question takes it.
+            graph_input = Command(resume=NO_REPLY)
             tracker.enter(_snapshot_stage(snapshot))
 
     while True:

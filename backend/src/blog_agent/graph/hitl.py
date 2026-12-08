@@ -35,6 +35,15 @@ class HumanReply(TypedDict, total=False):
     author: str | None
 
 
+NO_REPLY: HumanReply = {"option": None, "text": None}
+"""Resume value that answers nothing: the gate shows its question again, unchanged.
+
+Used to continue a thread after a failure. Resuming with `None` instead would leave
+the last reply stored at the root, and the next question would take it as its answer.
+(Not `{}`: LangGraph reads an empty dict as an empty map of interrupt ids.)
+"""
+
+
 @dataclass(frozen=True)
 class HumanChoice:
     option: str
@@ -193,6 +202,8 @@ def make_gate(name: str, handlers: Mapping[GateKind, Handler]) -> Callable:
             )
 
         reply: HumanReply = interrupt(q) or {}
+        if not reply.get("option") and _clean(reply.get("text")) is None:
+            return Command(goto=name)  # no answer (e.g. NO_REPLY): ask again as is
         # The Cancel button exists in every state, so it wins whatever was offered.
         if reply.get("option") == CANCEL:
             raise RunCancelled(f"cancelled at {q['kind']}")

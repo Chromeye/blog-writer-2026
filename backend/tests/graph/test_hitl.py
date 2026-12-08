@@ -17,6 +17,7 @@ from blog_agent.graph.hitl import (
     MAX_CYCLES_OPTIONS,
     NO_QUERIES_OPTIONS,
     NO_RELEVANT_OPTIONS,
+    NO_REPLY,
     ONE_MORE_ROUND,
     OVERRIDE,
     PLAN_OPTIONS,
@@ -369,6 +370,19 @@ async def test_handler_returning_none_reasks():
     await g.ainvoke({"user_topic": "t"}, cfg, context=ctx)
     out = await g.ainvoke(Command(resume={"text": "nice weather"}), cfg, context=ctx)
     assert out["__interrupt__"][0].value["message"].startswith("I need a bit more")
+
+
+@pytest.mark.parametrize("reply", [NO_REPLY, {"text": "  "}, {}])
+async def test_no_reply_asks_the_same_question_again(reply):
+    """A resume without an answer (e.g. continuing after a failure) just re-asks."""
+    g, cfg, ctx = build(), _cfg(), make_ctx()
+    await g.ainvoke({"user_topic": "t"}, cfg, context=ctx)
+    out = await g.ainvoke(Command(resume=reply), cfg, context=ctx)
+    assert out["__interrupt__"][0].value == question(
+        "no_relevant_results", 1, MESSAGE, NO_RELEVANT_OPTIONS
+    )
+    assert out.get("chat_history", []) == []
+    assert ctx.llm.calls == []
 
 
 async def test_cancel_raises():
