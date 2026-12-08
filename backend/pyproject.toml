@@ -11,7 +11,6 @@ dependencies = [
     "langchain-openai>=1.8.8",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-postgres>=3.2.1",
-    "pdfplumber>=0.11.11",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
@@ -37,9 +36,7 @@ filterwarnings = ["ignore:SOCKS support in urllib3:Warning"]
 
 [dependency-groups]
 dev = [
-    "aioresponses>=0.7.9",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    "respx>=0.23.1",
     "ruff>=0.17.6",
 ]
