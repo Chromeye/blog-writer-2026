@@ -102,6 +102,7 @@ class ResearcherState(CommonState, total=False):
     last_validator_feedback: str
     human_feedback: str
     force_plan: bool
+    force_write: bool
     plan_draft: int
     plan_feedback: str
 
@@ -110,6 +111,7 @@ class WriterState(CommonState, total=False):
     plan_feedback: str
     plan_draft: int
     force_plan: bool
+    force_write: bool  # "Write with what we have": write without asking for research
 
 
 class ValidatorState(CommonState, total=False):

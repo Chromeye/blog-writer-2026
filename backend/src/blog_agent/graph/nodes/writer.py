@@ -194,6 +194,9 @@ async def write_check(state: dict, runtime: Runtime[RunContext]) -> Command:
     plan = state.get("article_plan", "")
     if not plan:
         raise ValueError("There is no plan supplied.")
+    if state.get("force_write"):
+        # The human chose to write with what we have: no research verdict.
+        return Command(goto=WRITE)
 
     thinking, update = _thinking(state)
     docs_text = format_docs(state.get("result_docs") or [], ctx.params.max_doc_chars)
@@ -235,7 +238,24 @@ async def write(state: dict, runtime: Runtime[RunContext]) -> Command:
     except LLMOutputError as exc:
         log.warning("writer failed: %s", exc)
         return _ask_empty(WRITING_STAGE, WRITE_EMPTY_MESSAGE, WRITE, update)
-    return Command(goto=END, update={**update, "final_article": result.text})
+    return Command(
+        goto=END,
+        update={**update, "final_article": result.text, "force_write": False},
+    )
+
+
+def writer_start(state: dict) -> str:
+    """Entry of the writer subgraph: "write with what we have" reuses an approved plan.
+
+    Without a plan, or with plan feedback still pending, the analyser plans first.
+    """
+    if (
+        state.get("force_write")
+        and state.get("article_plan")
+        and not state.get("plan_feedback")
+    ):
+        return WRITE
+    return ANALYSER
 
 
 def writer_gate_handlers() -> dict[GateKind, Handler]:

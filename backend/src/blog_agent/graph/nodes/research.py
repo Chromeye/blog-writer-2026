@@ -269,7 +269,7 @@ def make_searcher(gate: str, next_node: str, *, name: str | None = None) -> Call
 # --- failure handlers --------------------------------------------------------------
 
 
-def _change_topic(text: str | None, in_subgraph: bool) -> Command:
+def change_topic(text: str | None, in_subgraph: bool) -> Command:
     """Back to start_research with the new topic and a clean slate."""
     return Command(
         graph=Command.PARENT if in_subgraph else None,
@@ -287,6 +287,7 @@ def _change_topic(text: str | None, in_subgraph: bool) -> Command:
             "plan_feedback": "",
             "plan_draft": 0,
             "force_plan": False,
+            "force_write": False,
             "thinking_off_once": False,
         },
     )
@@ -313,7 +314,7 @@ def search_failure_handlers(
         if choice.option == RETRY:
             return Command(goto=search_node)
         if choice.option == CHANGE_TOPIC:
-            return _change_topic(choice.text, in_subgraph)
+            return change_topic(choice.text, in_subgraph)
         return None
 
     return {"no_relevant_results": no_relevant, "all_walled": all_walled}
@@ -324,7 +325,7 @@ def no_queries_handlers() -> dict[GateKind, Handler]:
         if choice.option == RETRY:
             return Command(goto=START_RESEARCH)
         if choice.option == CHANGE_TOPIC:
-            return _change_topic(choice.text, in_subgraph=False)
+            return change_topic(choice.text, in_subgraph=False)
         return None
 
     return {"no_queries": no_queries}

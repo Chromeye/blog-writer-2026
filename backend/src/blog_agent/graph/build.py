@@ -54,6 +54,7 @@ from blog_agent.graph.nodes.writer import (
     write,
     write_check,
     writer_gate_handlers,
+    writer_start,
 )
 from blog_agent.graph.state import ResearcherState, ValidatorState, WriterState
 
@@ -66,7 +67,7 @@ def _writer_subgraph() -> CompiledStateGraph:
     w.add_node(WRITER_SEARCH, make_searcher(WRITER_GATE, ANALYSER))
     w.add_node(WRITE_CHECK, write_check)
     w.add_node(WRITE, write)
-    w.add_edge(START, ANALYSER)
+    w.add_conditional_edges(START, writer_start, [ANALYSER, WRITE])
     return w.compile()
 
 

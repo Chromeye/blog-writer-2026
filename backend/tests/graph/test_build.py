@@ -132,8 +132,8 @@ async def test_happy_path_pauses_for_plan_then_finishes():
 
 async def test_human_feedback_pass_resets_cycles():
     llm_script = script(
-        writer=[ok("ARTICLE"), ok("ARTICLE 2"), ok("ARTICLE 3"), ok("ARTICLE 4")],
-        validator=[ok("fb1"), ok("fb2"), ok("fb3"), ok("_PASS_")],
+        writer=[ok("ARTICLE")] + [ok(f"ARTICLE {i}") for i in range(2, 6)],
+        validator=[ok("fb1"), ok("fb2"), ok("fb3"), ok("_PASS_"), ok("_PASS_")],
     )
     ctx = ctx_for(llm_script, params=RunParams(max_feedback_cycles=1))
     g, c = build_graph(InMemorySaver()), cfg()
@@ -147,12 +147,14 @@ async def test_human_feedback_pass_resets_cycles():
     }
     assert out["feedback_cycles"] == 1
     assert out["final_article"] == "ARTICLE 2"
+    first_article = out["final_article"]
 
     out = await resume(g, c, ctx, text="make it shorter")
     assert kind(out) == "finished"
     writer_calls = calls(ctx, "writer")
     assert "make it shorter" in prompt_text(writer_calls[2])
     # With the counter reset the pass gets a full feedback round: fb3 → rewrite → pass.
+    assert first_article in prompt_text(writer_calls[2])
     assert len(calls(ctx, "validator")) == 4
     assert out["final_article"] == "ARTICLE 4"
     assert out["feedback_cycles"] == 1
@@ -162,6 +164,23 @@ async def test_human_feedback_pass_resets_cycles():
         "reached_max_feedbacks": False,
         "last_validator_feedback": "",
     }
+
+    # A second human pass resets the counter again and edits the latest article.
+    out = await resume(g, c, ctx, text="add a quote")
+    assert kind(out) == "finished"
+    writer_calls = calls(ctx, "writer")
+    assert len(writer_calls) == 5
+    assert "add a quote" in prompt_text(writer_calls[4])
+    assert "ARTICLE 4" in prompt_text(writer_calls[4])
+    assert len(calls(ctx, "validator")) == 5
+    assert out["final_article"] == "ARTICLE 5"
+    assert out["feedback_cycles"] == 0
+    assert out["human_feedback"] == ""
+    assert [(t["text"], t["in_reply_to"]) for t in out["chat_history"]] == [
+        ("Approve plan", "plan_approval"),
+        ("make it shorter", "finished"),
+        ("add a quote", "finished"),
+    ]
 
 
 async def test_change_topic_restarts_research():
@@ -222,8 +241,9 @@ async def test_change_topic_from_writer_subgraph_restarts_in_parent():
     assert kind(out) == "finished"
 
 
-async def test_write_anyway_forces_plan():
-    llm_script = script(analyser=[asks("q1?"), plan(), WRITE_VERDICT])
+async def test_write_anyway_without_plan_forces_plan_then_writes():
+    # No write_check verdict is scripted: after approval it must not call the model.
+    llm_script = script(analyser=[asks("q1?"), plan()])
     ctx = ctx_for(llm_script, params=RunParams(max_cycles=1))
     g, c = build_graph(InMemorySaver()), cfg()
     out = await g.ainvoke(INPUT, c, context=ctx)
@@ -239,8 +259,31 @@ async def test_write_anyway_forces_plan():
     assert "Questions are not allowed" in prompt_text(analyser_calls[1])
     out = await resume(g, c, ctx, option="approve")
     assert kind(out) == "finished"
+    assert out["final_article"] == "ARTICLE"
+    assert len(calls(ctx, "analyser")) == 2  # write_check skipped
     # The parent sees the writer subgraph's state once the subgraph has ended.
     assert out["force_plan"] is False
+    assert out["force_write"] is False
+
+
+async def test_write_anyway_with_approved_plan_writes_directly():
+    research = ok(parsed=DocAnalysis(verdict="research", questions=["more?"]))
+    llm_script = script(analyser=[plan(), research])
+    ctx = ctx_for(llm_script, params=RunParams(max_cycles=1))
+    g, c = build_graph(InMemorySaver()), cfg()
+    out = await g.ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "plan_approval"
+    out = await resume(g, c, ctx, option="approve")
+    # write_check asked for more research, but the rounds are used up.
+    assert kind(out) == "max_cycles"
+    assert out["article_plan"] == "PLAN"
+    out = await resume(g, c, ctx, option="write_anyway")
+    # Straight to write: no second plan approval, no analyser or write_check call.
+    assert kind(out) == "finished"
+    assert out["final_article"] == "ARTICLE"
+    assert len(calls(ctx, "analyser")) == 2
+    assert "<plan>PLAN</plan>" in prompt_text(calls(ctx, "writer")[0])
+    assert out["force_write"] is False
 
 
 async def test_one_more_round_runs_another_search_round():
@@ -377,7 +420,8 @@ def test_graph_shape():
         ("series_queries", "query_select"),
         ("graph_validator", "finished"),
     }
-    assert b["writer_graph"].edges == {(START, "analyser")}
+    assert b["writer_graph"].edges == set()
+    assert set(b["writer_graph"].branches) == {START}
     assert b["graph_validator"].edges == set()
     assert set(b["main"].branches) == {"start_research"}
     assert set(b["graph_validator"].branches) == {START}
@@ -470,7 +514,8 @@ def test_max_cycles_handler():
     ctx = make_ctx()
     state = {"research_round": 3, "max_cycles_bonus": 1}
     cmd = h(state, HumanChoice(WRITE_ANYWAY, None), ctx)
-    assert cmd.goto == "writer_graph" and cmd.update == {"force_plan": True}
+    assert cmd.goto == "writer_graph"
+    assert cmd.update == {"force_plan": True, "force_write": True}
     cmd = h(state, HumanChoice(ONE_MORE_ROUND, None), ctx)
     assert cmd.goto == "start_research"
     assert cmd.update == {"max_cycles_bonus": 2, "research_round": 4}

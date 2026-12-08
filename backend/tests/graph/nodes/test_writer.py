@@ -22,6 +22,7 @@ from blog_agent.graph.nodes.writer import (
     write,
     write_check,
     writer_gate_handlers,
+    writer_start,
 )
 from blog_agent.graph.prompts import (
     ArticlePlan,
@@ -307,6 +308,22 @@ async def test_write_check_empty_output_asks():
     assert cmd.update["thinking_off_once"] is False
 
 
+async def test_write_check_force_write_skips_the_model():
+    llm = FakeLLM({})
+    cmd = await write_check(state(article_plan="P", force_write=True), rt(llm=llm))
+    assert cmd.goto == "write"
+    assert llm.calls == []
+
+
+def test_writer_start_routes():
+    assert writer_start(state()) == "analyser"
+    assert writer_start(state(article_plan="P")) == "analyser"
+    assert writer_start(state(force_write=True)) == "analyser"
+    assert writer_start(state(force_write=True, article_plan="P")) == "write"
+    revising = state(force_write=True, article_plan="P", plan_feedback="shorter")
+    assert writer_start(revising) == "analyser"
+
+
 async def test_write_check_invariants_raise():
     with pytest.raises(ValueError, match="no plan supplied"):
         await write_check(state(article_plan=""), rt())
@@ -337,7 +354,11 @@ async def test_write_uses_company_tone():
         state(article_plan="P", chat_history=hist), rt(llm=llm, tone=tone)
     )
     assert cmd.goto == END
-    assert cmd.update == {"final_article": "ARTICLE", "thinking_off_once": False}
+    assert cmd.update == {
+        "final_article": "ARTICLE",
+        "thinking_off_once": False,
+        "force_write": False,
+    }
     assert tone.calls == ["streameye"]
     role, thinking, _ = llm.calls[0]
     assert role == "writer" and thinking is None

@@ -20,6 +20,7 @@ from blog_agent.graph.hitl import (
     make_gate,
 )
 from blog_agent.graph.nodes.research import (
+    change_topic,
     make_searcher,
     no_queries_handlers,
     query_select,
@@ -487,6 +488,7 @@ CHANGED = {
     "plan_feedback": "",
     "plan_draft": 0,
     "force_plan": False,
+    "force_write": False,
     "thinking_off_once": False,
 }
 
@@ -517,6 +519,13 @@ def test_change_topic_from_main_graph_starts_clean():
     for kind in ("no_relevant_results", "all_walled"):
         cmd = handlers[kind]({}, HumanChoice(CHANGE_TOPIC, "new t"), make_ctx())
         assert cmd.goto == "start_research" and cmd.graph is None
+        assert cmd.update == CHANGED
+
+
+def test_change_topic_resets_everything():
+    for in_subgraph, graph in ((False, None), (True, Command.PARENT)):
+        cmd = change_topic("new t", in_subgraph=in_subgraph)
+        assert cmd.graph == graph and cmd.goto == "start_research"
         assert cmd.update == CHANGED
 
 

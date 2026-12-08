@@ -24,7 +24,7 @@ from blog_agent.graph.nodes.research import (
     MAIN_GATE,
     MAIN_SEARCH,
     START_RESEARCH,
-    _change_topic,
+    change_topic,
     no_queries_handlers,
     search_failure_handlers,
 )
@@ -87,7 +87,9 @@ async def finished(state: dict) -> Command:
 def main_gate_handlers() -> dict[GateKind, Handler]:
     def max_cycles(state: dict, choice: HumanChoice, ctx: RunContext) -> Command | None:
         if choice.option == WRITE_ANYWAY:
-            return Command(goto=WRITER_GRAPH, update={"force_plan": True})
+            return Command(
+                goto=WRITER_GRAPH, update={"force_plan": True, "force_write": True}
+            )
         if choice.option == ONE_MORE_ROUND:
             return Command(
                 goto=START_RESEARCH,
@@ -97,7 +99,7 @@ def main_gate_handlers() -> dict[GateKind, Handler]:
                 },
             )
         if choice.option == CHANGE_TOPIC:
-            return _change_topic(choice.text, in_subgraph=False)
+            return change_topic(choice.text, in_subgraph=False)
         return None
 
     def finished_reply(
