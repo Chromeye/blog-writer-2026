@@ -26,6 +26,7 @@ from blog_agent.graph.hitl import (
     WRITE_ANYWAY,
     HumanChoice,
     RunCancelled,
+    empty_output_handlers,
     make_gate,
     question,
     resolve_reply,
@@ -519,3 +520,21 @@ async def test_parent_handler_keeps_reask_turns_from_subgraph():
         "max_cycles",
     ]
     assert len({t["id"] for t in out["chat_history"]}) == 3
+
+
+# --- shared empty-output handler ----------------------------------------------------
+
+
+def test_empty_output_handlers_retry_the_failed_node():
+    h = empty_output_handlers()["empty_output"]
+    state = {
+        "pending": question(
+            "empty_output", 3, "m", EMPTY_OUTPUT_OPTIONS, retry_node="write"
+        )
+    }
+    cmd = h(state, HumanChoice(RETRY, None), make_ctx())
+    assert cmd.goto == "write" and not cmd.update
+    cmd = h(state, HumanChoice(RETRY_NO_THINKING, None), make_ctx())
+    assert cmd.goto == "write" and cmd.update == {"thinking_off_once": True}
+    assert h(state, HumanChoice(FEEDBACK, "hm"), make_ctx()) is None
+    assert set(empty_output_handlers()) == {"empty_output"}

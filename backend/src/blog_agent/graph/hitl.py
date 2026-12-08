@@ -227,3 +227,22 @@ def make_gate(name: str, handlers: Mapping[GateKind, Handler]) -> Callable:
         return _answered(cmd, turn, state)
 
     return gate
+
+
+def empty_output_handlers() -> dict[GateKind, Handler]:
+    """Retry the node that got no usable model output, optionally without thinking.
+
+    The node is the question's `retry_node`. Cancel is handled by the gate.
+    """
+
+    def empty_output(
+        state: dict, choice: HumanChoice, ctx: RunContext
+    ) -> Command | None:
+        node = state["pending"]["retry_node"]
+        if choice.option == RETRY:
+            return Command(goto=node)
+        if choice.option == RETRY_NO_THINKING:
+            return Command(goto=node, update={"thinking_off_once": True})
+        return None
+
+    return {"empty_output": empty_output}
