@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from blog_agent.llm.registry import ModelEntry
 from blog_agent.research.types import FetchedPage, SearchHit
 
 
@@ -53,3 +54,16 @@ class FakeFetcher:
             )
             for u in urls
         }
+
+
+def ep(id: str, **kw: object) -> ModelEntry:
+    """A valid enabled openai_compatible ModelEntry; override fields via kw."""
+    fields: dict[str, object] = {
+        "id": id,
+        "label": id,
+        "provider": "openai_compatible",
+        "base_url": "http://llm.test/v1",
+        "model": "m",
+    }
+    fields.update(kw)
+    return ModelEntry(**fields)  # type: ignore[arg-type]
