@@ -45,7 +45,7 @@ class CrawlFarmFetcher(PageFetcher):
             async with (
                 semaphore,
                 session.post(
-                    self._relay_url, json={"url": url, "client": "consolidate-docs"}
+                    self._relay_url, json={"url": url, "client": "office-blog-writer"}
                 ) as resp,
             ):
                 resp.raise_for_status()

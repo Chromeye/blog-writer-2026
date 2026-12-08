@@ -118,7 +118,7 @@ async def test_sends_bearer_key_and_body(relay):
     await CrawlFarmFetcher(relay.url, "secret-key").fetch(["https://a.example"])
     headers, body = relay.requests[0]
     assert headers["Authorization"] == "Bearer secret-key"
-    assert body == {"url": "https://a.example", "client": "consolidate-docs"}
+    assert body == {"url": "https://a.example", "client": "office-blog-writer"}
 
 
 async def test_failure_logged_without_key(relay, caplog):
