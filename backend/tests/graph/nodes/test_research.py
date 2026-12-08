@@ -362,6 +362,35 @@ async def test_searcher_falls_back_to_tavily_when_walled():
     assert doc["raw"] == clean_text(article("tavily"))
 
 
+async def test_searcher_detects_standalone_wall_marker_before_cleaning():
+    # "Join LinkedIn" is under 3 words, so clean_text would drop it.
+    walled = "Join LinkedIn\n" + article("farm")
+    hit = make_hit("u1", 0.9, raw=article("tavily"))
+    fetcher = FakeFetcher({"u1": html("u1", walled)})
+    cmd = await searcher(SEARCH_STATE, rt(search=FakeSearch([[hit]]), fetcher=fetcher))
+    (doc,) = cmd.update["result_docs"]
+    assert doc["farm_status"] == "walled" and doc["raw_source"] == "tavily"
+    assert doc["raw"] == clean_text(article("tavily"))
+
+
+async def test_searcher_detects_standalone_wall_marker_in_tavily_text():
+    hit = make_hit("u1", 0.9, raw="authwall\n" + article("tavily"))
+    fetcher = FakeFetcher({"u1": error("u1")})
+    cmd = await searcher(SEARCH_STATE, rt(search=FakeSearch([[hit]]), fetcher=fetcher))
+    assert cmd.update["pending"]["kind"] == "all_walled"
+
+
+async def test_searcher_short_cleaned_farm_text_is_walled():
+    # Long raw text made of short lines: it passes MIN_CHARS before cleaning,
+    # but clean_text drops every line.
+    short_lines = "\n".join(f"word{i} two" for i in range(200))
+    hit = make_hit("u1", 0.9, raw=article("tavily"))
+    fetcher = FakeFetcher({"u1": html("u1", short_lines)})
+    cmd = await searcher(SEARCH_STATE, rt(search=FakeSearch([[hit]]), fetcher=fetcher))
+    (doc,) = cmd.update["result_docs"]
+    assert doc["farm_status"] == "walled"
+
+
 async def test_searcher_treats_short_farm_text_as_walled():
     hit = make_hit("u1", 0.9, raw=article("tavily"))
     fetcher = FakeFetcher({"u1": html("u1", article("farm", lines=2))})
@@ -455,6 +484,10 @@ CHANGED = {
     "article_plan": "",
     "final_article": "",
     "result_docs": None,
+    "plan_feedback": "",
+    "plan_draft": 0,
+    "force_plan": False,
+    "thinking_off_once": False,
 }
 
 

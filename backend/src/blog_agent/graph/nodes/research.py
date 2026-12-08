@@ -148,10 +148,23 @@ async def query_select(state: dict, runtime: Runtime[RunContext]) -> Command:
 # --- search ----------------------------------------------------------------------
 
 
+def _usable(raw: str | None, *, clean: bool = True) -> str | None:
+    """The text to store, or None if it is walled or too short.
+
+    Wall markers are checked on the raw text, because clean_text drops short
+    lines such as a standalone "Join LinkedIn". The stored (cleaned) text must
+    pass too, so text that cleaning shrinks below MIN_CHARS is rejected.
+    """
+    if is_bad(raw):
+        return None
+    text = clean_text(raw) if clean else raw
+    return None if is_bad(text) else text
+
+
 def _farm_text(page: FetchedPage) -> str | None:
     if page.doc_type == "pdf":
-        return page.text
-    return clean_text(html_to_text(page.html))
+        return _usable(page.text, clean=False)
+    return _usable(html_to_text(page.html))
 
 
 def _to_doc(hit: SearchHit, page: FetchedPage | None) -> ResearchDoc | None:
@@ -168,12 +181,12 @@ def _to_doc(hit: SearchHit, page: FetchedPage | None) -> ResearchDoc | None:
         status = "error"
     else:
         farm = _farm_text(page)
-        if not is_bad(farm):
+        if farm is not None:
             return ResearchDoc(**meta, raw=farm, raw_source="farm", farm_status="ok")
         status = "walled"
 
-    tavily = clean_text(hit["raw_content"])
-    if is_bad(tavily):
+    tavily = _usable(hit["raw_content"])
+    if tavily is None:
         log.info("dropping %s: farm %s and Tavily text unusable", url, status)
         return None
     log.info("using Tavily text for %s (farm %s)", url, status)
@@ -271,6 +284,10 @@ def _change_topic(text: str | None, in_subgraph: bool) -> Command:
             "article_plan": "",
             "final_article": "",
             "result_docs": None,  # docs_reducer reset
+            "plan_feedback": "",
+            "plan_draft": 0,
+            "force_plan": False,
+            "thinking_off_once": False,
         },
     )
 
