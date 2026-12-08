@@ -1,0 +1,50 @@
+{
+  "models": [
+    {
+      "id": "local-qwen",
+      "label": "Qwen 3.8 27B 4-bit · local GPU",
+      "provider": "openai_compatible",
+      "base_url": "${LOCAL_LLM_URL}",
+      "model": "Qwen3.8-27B-AWQ-INT4",
+      "api_key_env": "LOCAL_LLM_KEY",
+      "local": true,
+      "thinking_control": "chat_template_kwargs",
+      "max_tokens_thinking": 20000,
+      "max_tokens_fast": 4000,
+      "timeout_s": 1800
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI · cloud",
+      "enabled": false,
+      "provider": "openai_compatible",
+      "base_url": "https://api.openai.com/v1",
+      "model": "<model id>",
+      "api_key_env": "OPENAI_API_KEY",
+      "thinking_control": "reasoning_effort"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Opus 5.5 · cloud",
+      "enabled": false,
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "thinking_control": "anthropic_effort",
+      "effort_thinking": "high",
+      "effort_fast": "low"
+    },
+    {
+      "id": "claude-bedrock",
+      "label": "Claude Opus 5.5 · Bedrock",
+      "enabled": false,
+      "provider": "anthropic",
+      "platform": "bedrock",
+      "aws_region": "<region>",
+      "model": "anthropic.claude-opus-5-5",
+      "thinking_control": "anthropic_effort",
+      "effort_thinking": "high",
+      "effort_fast": "low"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+name: blog-agent
+
+services:
+  db:
+    image: postgres:17.2
+    environment:
+      POSTGRES_USER: blog
+      POSTGRES_DB: blog
+    env_file: ../.env  # supplies POSTGRES_PASSWORD (compose interpolation would not read the repo-root .env)
+    ports:
+      - "5433:5432"
+    volumes:
+      - blog_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  blog_pgdata:

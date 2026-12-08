@@ -1,0 +1,41 @@
+[project]
+name = "blog-agent"
+version = "0.1.0"
+description = "Chromeye X Blog Agent: LangGraph research and writing pipeline"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp>=3.14.5",
+    "anthropic[bedrock]>=2.18.0",
+    "beautifulsoup4>=4.15.0",
+    "langchain-core>=1.9.2",
+    "langchain-openai>=1.8.8",
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.2.1",
+    "pdfplumber>=0.11.11",
+    "psycopg[binary,pool]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "tavily-python>=0.8.5",
+    "trafilatura>=2.4.0",
+]
+
+[project.scripts]
+blog-agent = "blog_agent.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = ["pg: needs TEST_DATABASE_URL", "live: hits real services"]
+addopts = "-m 'not live'"
+
+[dependency-groups]
+dev = [
+    "aioresponses>=0.7.9",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.6",
+]
