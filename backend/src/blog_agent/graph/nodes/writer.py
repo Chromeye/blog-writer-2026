@@ -2,6 +2,7 @@
 
 Ported from the prototype (cell 26). The plan pauses at the writer gate for
 approval; no usable model output becomes a question there; code errors raise.
+Nodes that can ask route with Command; the graph must not add fixed out-edges for them.
 """
 
 import logging
@@ -152,7 +153,7 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
     return _ask_empty(RESEARCH_STAGE, ANALYSER_EMPTY_MESSAGE, ANALYSER, update)
 
 
-async def deep_researcher(state: dict, runtime: Runtime[RunContext]) -> dict | Command:
+async def deep_researcher(state: dict, runtime: Runtime[RunContext]) -> Command:
     """Turn the analyser's questions into search queries for another round."""
     ctx = runtime.context
     questions = state.get("additional_questions") or []
@@ -181,7 +182,10 @@ async def deep_researcher(state: dict, runtime: Runtime[RunContext]) -> dict | C
 
     next_round = state.get("research_round", 1) + 1
     report("research_round", round=next_round)
-    return {**update, "selected_queries": queries, "research_round": next_round}
+    return Command(
+        goto=WRITER_SEARCH,
+        update={**update, "selected_queries": queries, "research_round": next_round},
+    )
 
 
 async def write_check(state: dict, runtime: Runtime[RunContext]) -> Command:
@@ -214,7 +218,7 @@ async def write_check(state: dict, runtime: Runtime[RunContext]) -> Command:
     raise ValueError("Research requested, but no additional questions posed.")
 
 
-async def write(state: dict, runtime: Runtime[RunContext]) -> dict | Command:
+async def write(state: dict, runtime: Runtime[RunContext]) -> Command:
     """Write the first draft from the plan, the sources and the company's tone."""
     ctx = runtime.context
     params = ctx.params
@@ -231,7 +235,7 @@ async def write(state: dict, runtime: Runtime[RunContext]) -> dict | Command:
     except LLMOutputError as exc:
         log.warning("writer failed: %s", exc)
         return _ask_empty(WRITING_STAGE, WRITE_EMPTY_MESSAGE, WRITE, update)
-    return {**update, "final_article": result.text}
+    return Command(goto=END, update={**update, "final_article": result.text})
 
 
 def writer_gate_handlers() -> dict[GateKind, Handler]:

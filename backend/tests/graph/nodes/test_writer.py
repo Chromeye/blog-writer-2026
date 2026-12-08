@@ -203,10 +203,11 @@ async def test_deep_researcher_increments_round(monkeypatch):
         lambda kind, **d: events.append((kind, d)),
     )
     llm = FakeLLM({"query_gen": [ok(parsed=ResearchQueries(queries=["a", " ", "b"]))]})
-    out = await deep_researcher(
+    cmd = await deep_researcher(
         state(additional_questions=["why?"], research_round=1), rt(llm=llm)
     )
-    assert out == {
+    assert cmd.goto == "additional_search"
+    assert cmd.update == {
         "selected_queries": ["a", "b"],
         "research_round": 2,
         "thinking_off_once": False,
@@ -218,10 +219,11 @@ async def test_deep_researcher_increments_round(monkeypatch):
 
 async def test_deep_researcher_thinking_off_once():
     llm = FakeLLM({"query_gen": [ok(parsed=ResearchQueries(queries=["a"]))]})
-    out = await deep_researcher(
+    cmd = await deep_researcher(
         state(additional_questions=["q"], thinking_off_once=True), rt(llm=llm)
     )
-    assert llm.calls[0][1] is False and out["thinking_off_once"] is False
+    assert llm.calls[0][1] is False
+    assert cmd.goto == "additional_search" and cmd.update["thinking_off_once"] is False
 
 
 async def test_deep_researcher_empty_output_asks():
@@ -300,10 +302,11 @@ async def test_write_uses_company_tone():
     tone = FakeTone(samples)
     llm = FakeLLM({"writer": [ok("ARTICLE")]})
     hist = [{"id": "1", "text": "keep it light", "author": None, "in_reply_to": "x"}]
-    out = await write(
+    cmd = await write(
         state(article_plan="P", chat_history=hist), rt(llm=llm, tone=tone)
     )
-    assert out == {"final_article": "ARTICLE", "thinking_off_once": False}
+    assert cmd.goto == END
+    assert cmd.update == {"final_article": "ARTICLE", "thinking_off_once": False}
     assert tone.calls == ["streameye"]
     role, thinking, _ = llm.calls[0]
     assert role == "writer" and thinking is None

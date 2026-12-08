@@ -2,6 +2,7 @@
 
 Ported from the prototype (cell 32). The review loop is quiet; when the
 reviewer model gives no usable output the human decides at the validator gate.
+Nodes that can ask route with Command; the graph must not add fixed out-edges for them.
 """
 
 import logging
@@ -123,9 +124,7 @@ async def validator(state: dict, runtime: Runtime[RunContext]) -> Command:
     )
 
 
-async def write_with_feedback(
-    state: dict, runtime: Runtime[RunContext]
-) -> dict | Command:
+async def write_with_feedback(state: dict, runtime: Runtime[RunContext]) -> Command:
     """Apply the editor's and the reviewer's feedback to the article."""
     ctx = runtime.context
     human = state.get("human_feedback", "")
@@ -163,12 +162,15 @@ async def write_with_feedback(
             retry_node=WRITE_WITH_FEEDBACK,
         )
         return Command(goto=VALIDATOR_GATE, update={**update, "pending": pending})
-    return {
-        **update,
-        "final_article": result.text,
-        "feedback": "",
-        "human_feedback": "",
-    }
+    return Command(
+        goto=VALIDATOR,
+        update={
+            **update,
+            "final_article": result.text,
+            "feedback": "",
+            "human_feedback": "",
+        },
+    )
 
 
 def validator_start(state: dict) -> str:

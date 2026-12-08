@@ -129,10 +129,11 @@ async def test_validator_invariant_raises():
 async def test_write_with_feedback_applies_reviewer_feedback():
     llm = FakeLLM({"writer": [ok("NEW")]})
     hist = [{"id": "1", "text": "no jargon", "author": None, "in_reply_to": "x"}]
-    out = await write_with_feedback(
+    cmd = await write_with_feedback(
         vstate(feedback="- add a link", chat_history=hist), rt(llm=llm)
     )
-    assert out == {
+    assert cmd.goto == "validator"
+    assert cmd.update == {
         "final_article": "NEW",
         "feedback": "",
         "human_feedback": "",
