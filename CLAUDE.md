@@ -1,0 +1,140 @@
+# Chromeye X · Blog Agent (working name: Blog Writer 2026)
+
+LangGraph pipeline that researches a topic, plans a blog article, writes it, and validates it. It's a working notebook prototype today. The goal is an app that runs on office infra and is used by the owner plus 2–3 colleagues, with human review of the article plan and a choice of models per step (local RTX 4090 or cloud). The product is branded **Chromeye X** (Chromeye's AI-products offshoot) / **Blog Agent**. It's used internally, and the repo is **public** on GitHub (`Chromeye/blog-writer-2026`, MIT licence). Keep secrets, office hostnames/IPs, network and home/office infrastructure details and client-specific content out of everything committed: code, config defaults, docs and commit messages. Those go in `.env` or the git-ignored `CLAUDE.local.md`.
+
+## Status (as of 2026-12-08)
+
+- **Technical design approved** (2026-12-07): `docs/plans/2026-12-07-technical-design.md`. It is the source of truth for stack, repo layout, graph changes, interrupts, API, persistence and deployment. Read it before planning or building.
+- Git repo on `main`. The notebook `Various_Coding_Tests_Misc (1).ipynb` and `modules/` are local only and git-ignored: the notebook's outputs and `modules/consolidate_docs.py` contain internal hosts. `modules/consolidate_docs.py` is ported into the package with its relay URL and key read from `.env`.
+- Phase 1 scope is in `functionality_overview.md`. A Phase 1 wireframe is in Penpot: file "The Inhouse Blog Writer", page `main-list`, boards Home, New Article, Article View, Settings, Filter Selections. Layout and spacing are indicative, not exact. Read it through the Penpot MCP if it's connected.
+- Stages, human checkpoints and error handling are **decided**. See "Phase 1 decisions" below.
+- **UI design draft is done** (2026-12-07): `docs/design/DESIGN.md` (tokens, layout, every screen and state) and `docs/design/mockups/*.dc.html` (markup reference, not runnable on their own). Visual source of truth: https://claude.ai/artifact/4RhPufNFcfPp8WitPpzcZ3. Follow DESIGN.md for colours, type and states. Penpot stays as wireframing only.
+- The notebook ran on a remote Jupyter server (Python 3.10), not this Mac. Details in `CLAUDE.local.md`.
+- `modules/consolidate_docs.py` (crawl-farm client) is here now. Tone samples are here too, git-ignored: `blog_samples/chromeye/` (43, title in front matter) and `blog_samples/streameye/` (46, title in the file name). Point `TONE_SAMPLES_DIR` at `blog_samples/`.
+- Phase: **Plan 1 (graph package + CLI) approved by the owner on 2026-12-08** after three review comments, now in the plan (`docs/plans/2026-12-07-plan-1-graph-package.md`, 14 tasks): (1) a failed crawl-farm fetch is marked (`farm_status`) and falls back to Tavily `raw_content`, like a walled page; (2) models come from a JSON file (`MODELS_FILE`, `models.json`) read at startup, field guide with every possible value in `docs/models-json.md`, no refusal fallback (owner: keep it simple), with two providers, `openai_compatible` (local or OpenAI) and `anthropic` (Claude API or Bedrock, new Task 7); (3) tone samples are normalised to title + body (Streameye: title in the file name; Chromeye: title inside the Markdown). **Nothing is built yet. Wait for the owner's go before building.** Next: "Next steps" at the bottom.
+- `docs/reference/prototype_graph.py`: the notebook's graph code (internal hosts scrubbed), the source Plan 1 ports from.
+- Model roles (design §7.4): `query_gen`, `query_select`, `router`, `analyser` (nodes `analyser`, `write_check`), `writer` (`write`, `write_with_feedback`), `validator`. There is no "planner".
+
+## How the prototype works
+
+Main graph (`ResearcherState`, `context_schema=ConfigParams`, `MemorySaver`):
+1. `start_research` → `start_query_search` fans out with `Send` to N `series_queries` (LLM produces queries split on `::`). On later cycles, each `additional_question` becomes a topic.
+2. `query_select`: structured output `QuerySelection` picks ≤3 rewritten queries.
+3. `tavily_searcher`: Tavily (news topic), filter by score cutoff, dedupe by title, load pages via the crawl farm (`ConsolidateDocs(...).load_docs(crawler=True)`), prefer farm text, fall back to Tavily raw. Helpers: `html_to_text` (trafilatura → bs4), `is_bad` (auth walls, `MIN_CHARS`), `clean_text`.
+4. `writer_graph` subgraph (`WriterState`): `analyser` (structured `ArticlePlan`: a plan, or 1–3 questions) → `deep_researcher` → `additional_search` (reuses `tavily_searcher`) → back to `analyser`; or → `write_check` (`DocAnalysis`: write/research) → `write` (uses the plan, all docs, and 5 random StreamEye blog posts for tone).
+5. `appraiser` (defined in cell 19, not reviewed closely yet).
+6. `graph_validator` subgraph (`ValidatorState`): `validator` (returns `_PASS_` or feedback, checked against `ConfigParams.instructions`) ↔ `write_with_feedback`, up to `max_feedback_cycles`. Check how and whether it's wired into the main graph; cell 37 adds the node but shows no edge to it.
+
+Models: `make_llm(thinking)` → `ChatOpenAI` against an OpenAI-compatible server (today a local RTX 4090; URL in `.env` only, network details in `CLAUDE.local.md`), model `Qwen3.8-27B-AWQ-INT4`. `llm` and `llm_base` differ only in `enable_thinking`. LangSmith tracing is on.
+
+Human intervention today: done by hand through checkpoint-history helpers (`resume_subgraph_node`, `resume_from`), not through `interrupt()`.
+
+## Phase 1 decisions (agreed 2026-12-07)
+
+### Stages shown in the UI
+
+The Progress Panel on the New Article screen shows the current stage. All human input goes through the chat panel. The chat history for an article is kept until the article is finished and is passed to the writer as extra context.
+
+| # | UI stage | Graph nodes | Human step |
+|---|---|---|---|
+| 1 | Researching topic | `start_research` → `series_queries` → `query_select` → `tavily_searcher`; later rounds via `deep_researcher` → `additional_search` (show as "Researching, round N") | Only on recoverable failures (below) |
+| 2 | Approve Plan | `interrupt()` after `analyser` returns a plan, before `write_check` | **HITL.** The plan is shown as Markdown in the Progress Panel. The human approves it, or sends feedback and the plan is regenerated. |
+| 3 | Writing the Article | `write_check` → `write` | None |
+| 4 | Feeding Back (Agent) | `validator` ↔ `write_with_feedback`, up to `max_feedback_cycles` | None (quiet loop) |
+| 5 | Feedback by Agent | End of the validator loop | **Quiet.** No HITL, except when the validator overthinks and returns empty (see below). If `max_feedback_cycles` is reached, the article is marked **completed**. The last validator feedback and the article are shown in the Progress Panel, and the chat says the article is completed. |
+| 6 | Finished Article | New Article screen (Progress Panel + chat) and Article View | The article is marked completed and shown in the Progress Panel as the finished article. The human can **still send feedback** in the chat. The graph then resumes the same thread at `write_with_feedback` (article + plan + sources + human feedback) → `validator` → further `write_with_feedback` cycles as needed. When that pass finishes, the article is marked completed again and shown as the finished article. Reset `feedback_cycles` on each human-feedback pass so every pass gets the full `max_feedback_cycles`. The Article View has an "Edit article" button that opens the same chat and does the same thing for articles opened from the list. Implemented with a small `finished` node that holds the stage-6 interrupt (technical design §5.2); behaviour as described here. |
+
+Completed is therefore not a terminal state: an article goes completed → in progress (editing) → completed for as many human passes as needed. The list counters ("in progress") should reflect this.
+
+`graph_validator` is already wired: `appraiser` routes to it with `Command(goto="graph_validator")`.
+
+### Recoverable failures → `interrupt()` with options
+
+These are the `raise ValueError(...)` calls to replace. Each one shows a chat message with the options as buttons, and a router decides the next step from the human's reply.
+
+| Where | Today | Options shown to the human |
+|---|---|---|
+| `series_queries` | "No feasible queries for the topic" | Change topic and retry / Retry / Cancel |
+| `tavily_searcher` | "Not enough relevant articles" (nothing above `doc_relevance_cutoff`) | Change topic and retry / Retry / Lower the relevance cutoff and retry / Cancel |
+| `tavily_searcher` | "All relevant results were walled or empty" | Change topic and retry / Retry / Cancel |
+| `appraiser` | "Maximum cycles reached and no article" | Write with what we have / One more research round / Change topic / Cancel |
+| `validator` | Validator returns empty content (overthinking, `finish_reason="length"`) | Retry without thinking / Override: the human types their own feedback, which goes to `write_with_feedback` / Finish the article as is. The last draft and any feedback so far are shown in the Progress Panel below the Plan. |
+
+"Change topic" goes back to `start_research` with the new topic and resets `cycles`. "Cancel" ends the thread and marks the article as cancelled in the list.
+
+### Invariant failures → keep as errors
+
+These mean the code is wrong, not the topic. Keep raising. The UI marks the article "Failed at <stage>" and offers "Retry from last checkpoint" (resume the thread from its last Postgres checkpoint):
+
+- `start_research`: "Missing topic", "Not first run, we should have additional questions"
+- `series_queries` / `query_select`: "Queries or topic are empty", "No selected queries"
+- `analyser`: "There is no plan supplied", "Research requested, but no additional questions", "There are no downloaded docs", "User topic is missing"
+- `appraiser`: "No article and no additional queries"
+- `deep_researcher`: "There are no additional questions to research"
+- `validator` / `write_with_feedback`: "Both article and plan are required", "There should be feedback if this is routed here"
+
+### Empty LLM output (the overthinking bug)
+
+The thinking model can spend all of `max_tokens` (20000) thinking, stop with `finish_reason="length"`, and return `content == ""`. This is what makes `analyser` raise "No plan and no questions" and `appraiser` crash on an empty `final_article`.
+
+- Handle it in **one place**: the LLM call wrapper used by every node. If content is empty or `finish_reason == "length"`, retry once with thinking off (or with a thinking budget), then surface the failure.
+- In `analyser`, `write` and the research nodes, a surfaced failure is a recoverable failure: Retry / Retry without thinking / Cancel.
+- In `validator`, it's the "Feedback by Agent" HITL in the table above.
+
+### Known bug
+
+`deep_researcher` does `response.content.split("::")`. `"".split("::")` returns `[""]`, so `if not queries` never fires and an empty query goes to Tavily. Fix: use structured output, like `QuerySelection` (already listed under Robustness below).
+
+### UI notes from the wireframe
+
+- Home: one shared list for everyone (no accounts), filter, sort (date / title), counters for total and in progress. Rows show title, date, author, word count, company.
+- New Article: title, company (dropdown), author on the right; chat panel; Reply + Submit; Progress Panel in the centre (stage, then plan, then draft and feedback when relevant).
+- Settings: thinking model, non-thinking (fast) model, article word target (default 2 000).
+- "Start Research" in the left nav is Phase 2 (agent proposes topics from current industry news). It isn't in Phase 1.
+
+## Assessment: a good base, needs a refactor not a rewrite
+
+Keep: the graph shape, subgraphs, loops and limits, the prompts, the structured outputs, and the search/crawl layer.
+
+Change for multi-user / office deployment:
+- **Persistence:** `MemorySaver` → Postgres (or SQLite) checkpointer. One thread per article so runs survive restarts and can be resumed.
+- **Human-in-the-loop:** use `interrupt()` at plan review, and probably also where the code now does `raise ValueError(...)` on dead ends ("no feasible queries", "not enough material", "research requested but no questions"), so a person can rephrase or approve more research instead of the run crashing.
+- **Package structure:** move notebook globals (`llm`, `llm_base`, `today`, tone-sample loading inside `write`) into a package. Inject models per role (analyser, writer, validator, query generator) from settings or runtime context so each role can use local or cloud. The OpenAI-compatible local server makes this mostly config; consider `init_chat_model`.
+- **Robustness:** switch free-text `::` parsing to structured output.
+- **Concurrency:** nodes call `llm.invoke()` synchronously. Go async so several users' runs don't block each other.
+- **Context / GPU memory:** `format_docs` puts full raw articles into analyser, writer and validator prompts. A 27B INT4 model on a 24 GB card has limited KV cache, shared between concurrent users. Plan for trimming or summarising sources, or routing the heavy steps to cloud models.
+- **UX:** runs take minutes, so stream progress (current node) to the UI.
+
+## Stack and deployment (decided 2026-12-07)
+
+Details in `docs/plans/2026-12-07-technical-design.md`.
+
+- **Next.js** (App Router, TS, standalone) UI + **FastAPI** running the LangGraph graph in-process (single uvicorn worker) + **Postgres** (checkpointer + app tables). SSE for live progress. One Next container per app, not a shared Node container.
+- Rejected: Python-only UI (owner said no); LangGraph Agent Server (self-hosting needs a LangSmith license + Redis).
+- **Develop and accept on the owner's Mac with OrbStack** first: day to day only Postgres runs in Docker, API and Next run natively; a `--profile local` full stack with a small Caddy tests the proxy/SSE path. Moving to the office Docker host comes after the owner is happy.
+- **Office host later:** a Docker host on the LAN. Its existing Caddy reverse proxy joins a shared external `proxy` network; `/api/*` → api, rest → web. Local DNS name, `blog.internal` recommended. LAN only, no auth.
+- **Private intelligence by default:** the whole stack must run on any local OpenAI-compatible server (llama.cpp/llama-swap, vLLM, Ollama, LM Studio...). Don't hard-code or name one server in code or config. Cloud options: OpenAI (OpenAI-compatible adapter) and Claude through the `anthropic` SDK (Claude API or Bedrock). Provider adapters behind one LLM wrapper (design §7). Models are listed in `models.json`; adding one means a restart/rebuild, with no adding at runtime in Phase 1.
+- Securing the network link to the local model server is out of scope for this project.
+
+## Open questions (resume here)
+
+1. ~~Plan review UX~~ Decided: approve, or feedback-and-regenerate. No direct plan editing in Phase 1.
+2. ~~Other human checkpoints~~ Decided: see "Phase 1 decisions".
+3. Phase 2 scope: only the topic-proposal idea so far.
+4. ~~Users~~ Phase 1: no accounts, shared list; author is a free-text field on the article.
+5. Which cloud models to enable, and which steps should default to local vs cloud? Both adapters (OpenAI-compatible, Anthropic) are in Plan 1; the example `models.json` ships cloud entries disabled.
+6. ~~Deployment target~~ Decided: Mac + OrbStack first, then the office Docker host behind its Caddy.
+7. ~~Output~~ Phase 1: Markdown only (view + `.md` download).
+8. ~~Tone samples~~ Decided: one folder per company; Chromeye samples to be added by the owner.
+
+## Working agreement
+
+- This project follows the brainstorming → design doc → plan flow. Functionality, UI and the **technical design are approved**. Don't scaffold or install anything until the implementation plan is approved.
+- When resuming, start from "Next steps" and the open questions above. Don't re-derive the assessment or re-open settled decisions unless the user asks.
+
+## Next steps
+
+1. ~~Choose the stack~~ Done. 2. ~~Write the technical design~~ Done and approved.
+3. ~~Plan 1 review~~ Done 2026-12-08. **Execution: subagent-driven, one task at a time, review after each task** (superpowers:subagent-driven-development). **Resume here:** when the owner says go, commit the uncommitted doc changes (design §4/§6/§7/§12, CLAUDE.md, `docs/reference/`, Plan 1) and start at Task 1. Plans 2 (API + persistence + run manager), 3 (Next.js UI), 4 (deployment) are written after Plan 1 is built.
+4. **Build in this order:** graph package + LLM wrapper (empty-output handling) + checkpointer → interrupts for the recoverable failures and plan approval → API → UI screens in DESIGN.md order (Home, New Article states, Article View, Settings) → local full-stack profile → office host migration.
+5. Before live testing: a `.env` with `TONE_SAMPLES_DIR` (→ `blog_samples/`), the local model server URL, Tavily and crawl-farm keys, and a `models.json`.

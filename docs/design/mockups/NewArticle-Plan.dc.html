@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New Article – Approve plan</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Source+Sans+3:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F8FA}
+a{color:#0077A6}a:hover{color:#005A7E}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; background: #F7F8FA; font-family: 'Source Sans 3', sans-serif; color: #1E242B">
+  <nav style="flex: 1 1 220px; max-width: 260px; box-sizing: border-box; padding: 32px 24px; background: #FFFFFF; border-right: 1px solid #E3E6EA; display: flex; flex-direction: column; gap: 28px">
+    <a href="Main.dc.html" style="text-decoration: none; color: #1E242B; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.02em">Chromeye <span style="color: #FF5A36">X</span></span>
+      <span style="font-size: 13px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #5A6573">Blog Agent</span>
+    </a>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <a href="NewArticle-Plan.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: 8px; background: #D93D17; color: #FFFFFF; font-weight: 700; font-size: 15px; text-decoration: none">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Start Article</a>
+      <button disabled style="min-height: 44px; border-radius: 8px; border: 1px dashed #B1B2B5; background: #FFFFFF; color: #5A6573; font: 600 15px 'Source Sans 3', sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px">Start Research <span style="font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #5A6573">PHASE 2</span></button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 6px; color: #5A6573; text-decoration: none">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4h12M3 9h12M3 14h8"/></svg>Articles</a>
+      <a href="Settings.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 6px; color: #5A6573; text-decoration: none">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="9" cy="9" r="2.5"/><path d="M9 1.5v2.5M9 14v2.5M1.5 9h2.5M14 9h2.5M3.7 3.7l1.8 1.8M12.5 12.5l1.8 1.8M3.7 14.3l1.8-1.8M12.5 5.5l1.8-1.8"/></svg>Settings</a>
+    </div>
+    <p style="margin: auto 0 0; font-size: 12px; color: #5A6573">Internal tool · a Chromeye X experiment</p>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+    <!-- Progress panel -->
+    <section style="flex: 999 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; display: flex; flex-direction: column">
+      <div style="padding: 20px 28px; border-bottom: 1px solid #E3E6EA; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
+          <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.01em">Omnichannel creative at scale: lessons from 2026 campaigns</h1>
+          <span style="font-size: 13px; color: #5A6573">Started 07.12.2026 14:02</span>
+        </div>
+        <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{stages}}" as="s" hint-placeholder-count="6">
+            <li style="flex: 1 1 120px; display: flex; flex-direction: column; gap: 6px">
+              <span style="height: 4px; border-radius: 2px; background: {{s.bar}}"></span>
+              <span style="font-size: 13px; font-weight: {{s.weight}}; color: {{s.fg}}">{{s.label}}</span>
+            </li>
+          </sc-for>
+        </ol>
+      </div>
+      <div style="padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 14px; font-size: 16px; line-height: 1.55">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; color: #0077A6">Plan</h2>
+          <span style="font-size: 13px; color: #5A6573">Draft 2 · 9 sources · target 2 000 words</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <p style="margin: 0"><b>Angle:</b> Brands running campaigns across social, display and CTV learned in 2026 that the bottleneck is no longer producing assets but versioning and approving them. The article argues for templated, automated creative pipelines with human checkpoints.</p>
+          <p style="margin: 0; font-weight: 700">1. The volume problem (≈300 words)</p>
+          <ul style="margin: 0; padding-left: 20px"><li>Why format counts exploded: placements, markets, languages</li><li>Cost of manual resizing and re-approval</li></ul>
+          <p style="margin: 0; font-weight: 700">2. What the leading campaigns did differently (≈600 words)</p>
+          <ul style="margin: 0; padding-left: 20px"><li>Master templates and dynamic fields</li><li>Compliance checks built into the pipeline</li><li>Case examples from the sources (betting, retail)</li></ul>
+          <p style="margin: 0; font-weight: 700">3. Where AI helps and where it doesn't (≈600 words)</p>
+          <ul style="margin: 0; padding-left: 20px"><li>Copy variants, localisation, image extension</li><li>Brand safety and the case for human review</li></ul>
+          <p style="margin: 0; font-weight: 700">4. A practical checklist for 2027 (≈400 words)</p>
+          <p style="margin: 0; font-weight: 700">5. Conclusion and call to action (≈100 words)</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right column -->
+    <aside style="flex: 1 1 340px; max-width: 400px; display: flex; flex-direction: column; gap: 16px">
+      <div style="background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6573">Article title / topic
+          <input value="Omnichannel creative at scale: lessons from 2026 campaigns" style="min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B"></label>
+        <div style="display: flex; gap: 10px">
+          <label style="flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6573">Company
+            <select style="min-height: 44px; padding: 0 10px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B; background: #FFFFFF"><option>Chromeye</option><option>Streameye</option></select></label>
+          <label style="flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6573">Author
+            <input value="Nick Dimitrov" style="min-height: 44px; min-width: 0; box-sizing: border-box; padding: 0 12px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B"></label>
+        </div>
+      </div>
+
+      <div style="background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; display: flex; flex-direction: column; min-height: 440px">
+        <div style="padding: 14px 20px; border-bottom: 1px solid #E3E6EA; font-weight: 700">Chat</div>
+        <div style="flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; font-size: 15px; line-height: 1.45">
+          <div style="display: flex; flex-direction: column; gap: 4px; max-width: 92%">
+            <span style="font-size: 12px; font-weight: 700; color: #0077A6">AGENT</span>
+            <div style="background: #F1F3F5; border-radius: 4px 12px 12px 12px; padding: 10px 12px">First plan needed more material, so I ran a second research round. Plan is ready.</div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 4px; max-width: 92%; align-self: flex-end; align-items: flex-end">
+            <span style="font-size: 12px; font-weight: 700; color: #5A6573">NICK</span>
+            <div style="background: #FFF1ED; border-radius: 12px 4px 12px 12px; padding: 10px 12px">Drop the CTV angle, focus on social and display.</div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px; max-width: 92%">
+            <span style="font-size: 12px; font-weight: 700; color: #0077A6">AGENT</span>
+            <div style="background: #F1F3F5; border-radius: 4px 12px 12px 12px; padding: 10px 12px">Done – draft 2 is in the Progress Panel. Approve it, or tell me what to change.</div>
+            <div style="display: flex; gap: 8px">
+              <button style="min-height: 40px; padding: 0 16px; border-radius: 8px; border: 0; background: #D93D17; color: #FFFFFF; font: 700 14px 'Source Sans 3', sans-serif">Approve plan</button>
+              <button style="min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid #C9CED4; background: #FFFFFF; color: #1E242B; font: 600 14px 'Source Sans 3', sans-serif">Cancel article</button>
+            </div>
+          </div>
+        </div>
+        <div style="padding: 12px; border-top: 1px solid #E3E6EA; display: flex; gap: 8px; align-items: flex-end">
+          <label style="flex: 1; display: flex"><span style="position: absolute; left: -9999px">Reply</span>
+            <textarea rows="2" placeholder="Feedback on the plan…" style="flex: 1; resize: none; box-sizing: border-box; padding: 10px 12px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B"></textarea></label>
+          <button aria-label="Send" style="width: 44px; height: 44px; border-radius: 8px; border: 0; background: #D93D17; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9h11M10 4l5 5-5 5"/></svg></button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"current":{"editor":"int","default":1,"min":0,"max":5},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = this.props.current ?? 1;
+    const labels = ['Researching topic', 'Approve plan', 'Writing the article', 'Feeding back (agent)', 'Feedback by agent', 'Finished article'];
+    return {
+      stages: labels.map((label, i) => ({
+        label,
+        bar: i < cur ? '#1E242B' : i === cur ? '#FF5A36' : '#E3E6EA',
+        fg: i <= cur ? '#1E242B' : '#5A6573',
+        weight: i === cur ? 700 : 400
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

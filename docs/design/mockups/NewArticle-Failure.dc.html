@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New Article – Search needs input</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Source+Sans+3:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F8FA}
+a{color:#0077A6}a:hover{color:#005A7E}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; background: #F7F8FA; font-family: 'Source Sans 3', sans-serif; color: #1E242B">
+  <nav style="flex: 1 1 220px; max-width: 260px; box-sizing: border-box; padding: 32px 24px; background: #FFFFFF; border-right: 1px solid #E3E6EA; display: flex; flex-direction: column; gap: 28px">
+    <a href="Main.dc.html" style="text-decoration: none; color: #1E242B; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.02em">Chromeye <span style="color: #FF5A36">X</span></span>
+      <span style="font-size: 13px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #5A6573">Blog Agent</span>
+    </a>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <a href="NewArticle-Plan.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: 8px; background: #D93D17; color: #FFFFFF; font-weight: 700; font-size: 15px; text-decoration: none">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Start Article</a>
+      <button disabled style="min-height: 44px; border-radius: 8px; border: 1px dashed #B1B2B5; background: #FFFFFF; color: #5A6573; font: 600 15px 'Source Sans 3', sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px">Start Research <span style="font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #5A6573">PHASE 2</span></button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 6px; color: #5A6573; text-decoration: none">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4h12M3 9h12M3 14h8"/></svg>Articles</a>
+      <a href="Settings.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 6px; color: #5A6573; text-decoration: none">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="9" cy="9" r="2.5"/><path d="M9 1.5v2.5M9 14v2.5M1.5 9h2.5M14 9h2.5M3.7 3.7l1.8 1.8M12.5 12.5l1.8 1.8M3.7 14.3l1.8-1.8M12.5 5.5l1.8-1.8"/></svg>Settings</a>
+    </div>
+    <p style="margin: auto 0 0; font-size: 12px; color: #5A6573">Internal tool · a Chromeye X experiment</p>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+    <!-- Progress panel -->
+    <section style="flex: 999 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; display: flex; flex-direction: column">
+      <div style="padding: 20px 28px; border-bottom: 1px solid #E3E6EA; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
+          <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.01em">Responsible gambling messaging in dynamic video ads</h1>
+          <span style="font-size: 13px; color: #5A6573">Started 05.12.2026 10:41 · paused</span>
+        </div>
+        <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{stages}}" as="s" hint-placeholder-count="6">
+            <li style="flex: 1 1 120px; display: flex; flex-direction: column; gap: 6px">
+              <span style="height: 4px; border-radius: 2px; background: {{s.bar}}"></span>
+              <span style="font-size: 13px; font-weight: {{s.weight}}; color: {{s.fg}}">{{s.label}}</span>
+            </li>
+          </sc-for>
+        </ol>
+      </div>
+      <div style="padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 16px; font-size: 16px; line-height: 1.55">
+        <div style="display: flex; gap: 14px; padding: 16px 18px; border-radius: 10px; background: #FFF6DB; border: 1px solid #F2D98A">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#7A5400" stroke-width="1.8" aria-hidden="true" style="flex: none; margin-top: 2px"><circle cx="11" cy="11" r="9"/><path d="M11 6.5v5.5M11 15.2v.3"/></svg>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; color: #1E242B">Not enough relevant articles found</h2>
+            <p style="margin: 0; color: #3E4752">The search returned 14 results, but only 1 scored above the relevance cutoff (0.50). That isn't enough to plan an article. The run is paused until you choose what to do in the chat.</p>
+          </div>
+        </div>
+        <h3 style="margin: 4px 0 0; font-size: 15px; font-weight: 700">Queries used</h3>
+        <ul style="margin: 0; padding-left: 20px; color: #3E4752">
+          <li>responsible gambling messaging dynamic video ads 2026</li>
+          <li>UK gambling ad rules personalised video December 2026</li>
+          <li>safer gambling creative compliance automation</li>
+        </ul>
+        <h3 style="margin: 4px 0 0; font-size: 15px; font-weight: 700">Best results (score)</h3>
+        <div style="display: flex; flex-direction: column; border: 1px solid #E3E6EA; border-radius: 8px">
+          <div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #E3E6EA"><span>[Source title – kept]</span><b style="color: #1C6B3A">0.61</b></div>
+          <div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #E3E6EA; color: #5A6573"><span>[Source title – below cutoff]</span><span>0.44</span></div>
+          <div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; color: #5A6573"><span>[Source title – below cutoff]</span><span>0.38</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right column -->
+    <aside style="flex: 1 1 340px; max-width: 400px; display: flex; flex-direction: column; gap: 16px">
+      <div style="background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6573">Article title / topic
+          <input value="Responsible gambling messaging in dynamic video ads" style="min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B"></label>
+        <div style="display: flex; gap: 10px">
+          <label style="flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6573">Company
+            <select style="min-height: 44px; padding: 0 10px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B; background: #FFFFFF"><option>Streameye</option><option>Chromeye</option></select></label>
+          <label style="flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6573">Author
+            <input value="Tedi" style="min-height: 44px; min-width: 0; box-sizing: border-box; padding: 0 12px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B"></label>
+        </div>
+      </div>
+
+      <div style="background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; display: flex; flex-direction: column; min-height: 440px">
+        <div style="padding: 14px 20px; border-bottom: 1px solid #E3E6EA; font-weight: 700">Chat</div>
+        <div style="flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; font-size: 15px; line-height: 1.45">
+          <div style="display: flex; flex-direction: column; gap: 8px; max-width: 94%">
+            <span style="font-size: 12px; font-weight: 700; color: #0077A6">AGENT</span>
+            <div style="background: #F1F3F5; border-radius: 4px 12px 12px 12px; padding: 10px 12px">I couldn't find enough relevant articles on this topic (1 of 14 above the cutoff). How do you want to continue?</div>
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <button style="min-height: 40px; padding: 0 14px; text-align: left; border-radius: 8px; border: 1px solid #D93D17; background: #FFFFFF; color: #A12C0E; font: 700 14px 'Source Sans 3', sans-serif">Change topic and retry</button>
+              <button style="min-height: 40px; padding: 0 14px; text-align: left; border-radius: 8px; border: 1px solid #C9CED4; background: #FFFFFF; color: #1E242B; font: 600 14px 'Source Sans 3', sans-serif">Retry the same search</button>
+              <button style="min-height: 40px; padding: 0 14px; text-align: left; border-radius: 8px; border: 1px solid #C9CED4; background: #FFFFFF; color: #1E242B; font: 600 14px 'Source Sans 3', sans-serif">Lower the relevance cutoff and retry</button>
+              <button style="min-height: 40px; padding: 0 14px; text-align: left; border-radius: 8px; border: 1px solid #C9CED4; background: #FFFFFF; color: #5A6573; font: 600 14px 'Source Sans 3', sans-serif">Cancel article</button>
+            </div>
+            <span style="font-size: 13px; color: #5A6573">Or type a new topic or instructions below.</span>
+          </div>
+        </div>
+        <div style="padding: 12px; border-top: 1px solid #E3E6EA; display: flex; gap: 8px; align-items: flex-end">
+          <label style="flex: 1; display: flex"><span style="position: absolute; left: -9999px">Reply</span>
+            <textarea rows="2" placeholder="New topic or instructions…" style="flex: 1; resize: none; box-sizing: border-box; padding: 10px 12px; border: 1px solid #C9CED4; border-radius: 8px; font: 400 15px 'Source Sans 3', sans-serif; color: #1E242B"></textarea></label>
+          <button aria-label="Send" style="width: 44px; height: 44px; border-radius: 8px; border: 0; background: #D93D17; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9h11M10 4l5 5-5 5"/></svg></button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"current":{"editor":"int","default":0,"min":0,"max":5},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = this.props.current ?? 0;
+    const labels = ['Researching topic', 'Approve plan', 'Writing the article', 'Feeding back (agent)', 'Feedback by agent', 'Finished article'];
+    return {
+      stages: labels.map((label, i) => ({
+        label,
+        bar: i < cur ? '#1E242B' : i === cur ? '#FF5A36' : '#E3E6EA',
+        fg: i <= cur ? '#1E242B' : '#5A6573',
+        weight: i === cur ? 700 : 400
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

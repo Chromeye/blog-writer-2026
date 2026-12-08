@@ -1,0 +1,36 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+deploy/models.json
+
+# Internal / local-only material (contains internal hosts or research content)
+*.ipynb
+.ipynb_checkpoints/
+modules/
+data/
+blog_samples/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Private notes (office/home infrastructure)
+CLAUDE.local.md

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chromeye X – logo mockup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Source+Sans+3:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1200px; height: 720px; box-sizing: border-box; padding: 48px; background: #F7F8FA; font-family: 'Source Sans 3', sans-serif; color: #1E242B; display: flex; flex-direction: column; gap: 20px">
+  <div style="display: flex; justify-content: space-between; align-items: baseline">
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; letter-spacing: -0.01em">Chromeye X. Typed wordmark, draft.</h1>
+    <span style="font-size: 14px; color: #5A6573">Space Grotesk Bold · X = eXperimental / eXploration</span>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+    <div style="height: 250px; background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+      <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 64px; letter-spacing: -0.03em; line-height: 1">Chromeye <span style="color: #FF5A36">X</span></div>
+      <div style="font-size: 18px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase; color: #5A6573">Blog Agent</div>
+    </div>
+    <div style="height: 250px; background: #1E242B; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+      <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 64px; letter-spacing: -0.03em; line-height: 1; color: #FFFFFF">Chromeye <span style="color: #FF5A36">X</span></div>
+      <div style="font-size: 18px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase; color: #B1B2B5">Blog Agent</div>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+    <div style="height: 190px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; padding: 20px 24px; display: flex; align-items: center; gap: 28px">
+      <div style="width: 112px; height: 112px; border-radius: 24px; background: #FF5A36; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 78px; line-height: 1">X</div>
+      <div style="width: 56px; height: 56px; border-radius: 12px; background: #1E242B; color: #FF5A36; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 38px; line-height: 1">X</div>
+      <div style="width: 32px; height: 32px; border-radius: 7px; background: #FF5A36; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; line-height: 1">X</div>
+      <div style="width: 16px; height: 16px; border-radius: 4px; background: #FF5A36; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 12px; line-height: 1">X</div>
+      <span style="font-size: 14px; color: #5A6573">The X alone: app icon, favicon, avatar for the agent in chat.</span>
+    </div>
+    <div style="height: 190px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #E3E6EA; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+      <span style="font-size: 14px; font-weight: 700">Palette (from the wireframe, extended)</span>
+      <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px">
+        <sc-for list="{{swatches}}" as="sw" hint-placeholder-count="6">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="height: 48px; border-radius: 8px; border: 1px solid #E3E6EA; background: {{sw.hex}}"></span>
+            <span style="font-size: 12px; font-weight: 700">{{sw.hex}}</span>
+            <span style="font-size: 12px; color: #5A6573">{{sw.use}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      swatches: [
+        { hex: '#FF5A36', use: 'X mark, accents' },
+        { hex: '#D93D17', use: 'Buttons (AA)' },
+        { hex: '#0077A6', use: 'Links, labels' },
+        { hex: '#1E242B', use: 'Ink' },
+        { hex: '#5A6573', use: 'Muted text' },
+        { hex: '#F7F8FA', use: 'Background' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
