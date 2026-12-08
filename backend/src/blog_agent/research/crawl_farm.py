@@ -27,14 +27,20 @@ class CrawlFarmFetcher(PageFetcher):
     async def fetch(self, urls: list[str]) -> dict[str, FetchedPage]:
         semaphore = asyncio.Semaphore(self._max_concurrency)
         headers = {"Authorization": f"Bearer {self._key}"}
-        async with aiohttp.ClientSession(headers=headers, timeout=self._timeout) as session:
-            pages = await asyncio.gather(*(self._fetch_one(session, semaphore, u) for u in urls))
+        async with aiohttp.ClientSession(
+            headers=headers, timeout=self._timeout
+        ) as session:
+            pages = await asyncio.gather(
+                *(self._fetch_one(session, semaphore, u) for u in urls)
+            )
         return {page.requested_url: page for page in pages}
 
     async def _fetch_one(
         self, session: aiohttp.ClientSession, semaphore: asyncio.Semaphore, url: str
     ) -> FetchedPage:
-        failed = FetchedPage(requested_url=url, final_url=url, html=None, text=None, doc_type="error")
+        failed = FetchedPage(
+            requested_url=url, final_url=url, html=None, text=None, doc_type="error"
+        )
         try:
             async with (
                 semaphore,
@@ -50,7 +56,9 @@ class CrawlFarmFetcher(PageFetcher):
             logger.warning("Crawl farm fetch failed for %s: status %s", url, exc.status)
             return failed
         except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
-            logger.warning("Crawl farm fetch failed for %s: %s", url, type(exc).__name__)
+            logger.warning(
+                "Crawl farm fetch failed for %s: %s", url, type(exc).__name__
+            )
             return failed
 
         if not isinstance(data, dict):

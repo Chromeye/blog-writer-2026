@@ -135,7 +135,9 @@ class FakeLLM:
         self.calls.append((role, thinking, messages))
         queue = self._script.get(role)
         if not queue:
-            raise AssertionError(f"FakeLLM has no scripted result left for role {role!r}")
+            raise AssertionError(
+                f"FakeLLM has no scripted result left for role {role!r}"
+            )
         item = queue.pop(0)
         if isinstance(item, Exception):
             raise item

@@ -46,7 +46,9 @@ class ModelEntry(BaseModel):
             if not self.base_url:
                 raise ValueError("base_url is required for provider openai_compatible")
             if self.thinking_control == "anthropic_effort":
-                raise ValueError("thinking_control anthropic_effort needs provider anthropic")
+                raise ValueError(
+                    "thinking_control anthropic_effort needs provider anthropic"
+                )
         else:
             if self.thinking_control not in ("anthropic_effort", "none"):
                 raise ValueError(
@@ -72,7 +74,9 @@ def _expand(value: Any, env: Mapping[str, str], entry_id: str) -> Any:
         def sub(m: re.Match[str]) -> str:
             name = m.group(1)
             if name not in env:
-                raise RegistryError(f"model {entry_id}: environment variable {name} is not set")
+                raise RegistryError(
+                    f"model {entry_id}: environment variable {name} is not set"
+                )
             return env[name]
 
         return _VAR.sub(sub, value)
@@ -92,7 +96,9 @@ def _format_errors(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
-def load_models(path: Path, env: Mapping[str, str] = os.environ) -> dict[str, ModelEntry]:
+def load_models(
+    path: Path, env: Mapping[str, str] = os.environ
+) -> dict[str, ModelEntry]:
     try:
         raw = json.loads(Path(path).read_text())
     except OSError as exc:

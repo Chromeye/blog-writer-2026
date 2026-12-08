@@ -78,9 +78,7 @@ class RoutedReply(BaseModel):
 
 def chat_notes(history: list[ChatTurn], topic: str) -> str:
     """What the editor typed while the article had this topic (no button presses)."""
-    notes = [
-        t["text"] for t in history if t.get("typed") and t.get("topic") == topic
-    ]
+    notes = [t["text"] for t in history if t.get("typed") and t.get("topic") == topic]
     if not notes:
         return ""
     return "Notes from the editor in chat:\n" + "\n".join(f"- {n}" for n in notes)

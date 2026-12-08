@@ -175,7 +175,10 @@ async def test_needs_text_option_asks_for_text_and_stop_then_resume(tmp_path):
 async def test_failure_inside_a_gate_resumes_without_asking_again(tmp_path):
     """The router fails after the reply: resume replays that reply, not a new one."""
     llm_script = script(
-        router=[ConnectionError("router down"), ok(parsed=RoutedReply(option="feedback"))],
+        router=[
+            ConnectionError("router down"),
+            ok(parsed=RoutedReply(option="feedback")),
+        ],
         analyser=[plan("PLAN-ONE"), plan("PLAN-TWO"), WRITE_VERDICT],
     )
     ctx = ctx_for(llm_script)
@@ -368,7 +371,9 @@ def test_saved_article_is_utf8(tmp_path):
     assert path.read_bytes().decode("utf-8") == "Café — naïve “quotes” 🎬"
 
 
-def test_main_unreachable_database_exits_1_without_the_url(cli_mod, monkeypatch, capsys):
+def test_main_unreachable_database_exits_1_without_the_url(
+    cli_mod, monkeypatch, capsys
+):
     from contextlib import asynccontextmanager
 
     import psycopg

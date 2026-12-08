@@ -7,10 +7,14 @@ from blog_agent.config import EnvSettings, load_env_file, load_settings
 
 
 def test_settings_read_env(monkeypatch, tmp_path):
-    for k, v in {"DATABASE_URL": "postgresql://u:p@localhost:5433/blog",
-                 "MODELS_FILE": str(tmp_path / "models.json"),
-                 "TAVILY_API_KEY": "t", "CRAWL_FARM_URL": "https://relay.example/fetch-html",
-                 "CRAWL_FARM_KEY": "k", "TONE_SAMPLES_DIR": str(tmp_path)}.items():
+    for k, v in {
+        "DATABASE_URL": "postgresql://u:p@localhost:5433/blog",
+        "MODELS_FILE": str(tmp_path / "models.json"),
+        "TAVILY_API_KEY": "t",
+        "CRAWL_FARM_URL": "https://relay.example/fetch-html",
+        "CRAWL_FARM_KEY": "k",
+        "TONE_SAMPLES_DIR": str(tmp_path),
+    }.items():
         monkeypatch.setenv(k, v)
     s = load_settings()
     assert s.crawl_farm_url == "https://relay.example/fetch-html"

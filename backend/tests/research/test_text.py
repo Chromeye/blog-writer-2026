@@ -19,18 +19,32 @@ def test_is_bad_short_and_walled():
 
 
 def test_clean_text_drops_short_dupes_and_image_tags():
-    assert clean_text("Image 3: a cat\nthree word line\nthree word line\nab") == "three word line"
+    assert (
+        clean_text("Image 3: a cat\nthree word line\nthree word line\nab")
+        == "three word line"
+    )
 
 
 def test_html_to_text_handles_empty_and_markup():
     assert html_to_text(None) is None
-    assert "Hello world" in (html_to_text("<html><body><p>Hello world</p></body></html>") or "")
+    assert "Hello world" in (
+        html_to_text("<html><body><p>Hello world</p></body></html>") or ""
+    )
 
 
 def test_format_docs_caps_each_doc():
     doc: ResearchDoc = {
-        "title": "T", "url": "https://a.example", "content": "", "score": 0.9,
-        "published_date": None, "raw": "y" * 50, "raw_source": "farm", "farm_status": "ok",
+        "title": "T",
+        "url": "https://a.example",
+        "content": "",
+        "score": 0.9,
+        "published_date": None,
+        "raw": "y" * 50,
+        "raw_source": "farm",
+        "farm_status": "ok",
     }
     out = format_docs([doc], max_doc_chars=10)
-    assert out == "<title>T</title>\n<link>https://a.example</link>\n<article>yyyyyyyyyy</article>"
+    assert (
+        out
+        == "<title>T</title>\n<link>https://a.example</link>\n<article>yyyyyyyyyy</article>"
+    )

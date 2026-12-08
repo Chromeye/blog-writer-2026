@@ -54,7 +54,11 @@ def sse_message(text: str, stop_reason: str, *, thinking: str | None = None) -> 
                 {
                     "type": "content_block_start",
                     "index": idx,
-                    "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+                    "content_block": {
+                        "type": "thinking",
+                        "thinking": "",
+                        "signature": "",
+                    },
                 },
             ),
             _event(
@@ -99,7 +103,9 @@ def sse_message(text: str, stop_reason: str, *, thinking: str | None = None) -> 
                     },
                 )
             )
-        ev.append(_event("content_block_stop", {"type": "content_block_stop", "index": idx}))
+        ev.append(
+            _event("content_block_stop", {"type": "content_block_stop", "index": idx})
+        )
     ev += [
         _event(
             "message_delta",
@@ -154,7 +160,9 @@ def test_thinking_kwargs():
 
 
 async def test_system_split_and_no_sampling_params():
-    a, m = adapter(sse_message("hello", "end_turn", thinking="hmm"), effort_thinking="high")
+    a, m = adapter(
+        sse_message("hello", "end_turn", thinking="hmm"), effort_thinking="high"
+    )
     r = await a.generate(MSGS, schema=None, thinking=True)
     assert (r.text, r.stop, r.parsed) == ("hello", "complete", None)
     body = m.sent
@@ -211,7 +219,9 @@ async def test_structured_parse():
     assert m.sent["output_config"]["effort"] == "medium"
 
 
-@pytest.mark.parametrize("bad", ["not json at all", '{"verdict": 3}', '{"verdict": "w"'])
+@pytest.mark.parametrize(
+    "bad", ["not json at all", '{"verdict": 3}', '{"verdict": "w"']
+)
 async def test_bad_structured_output_never_raises(bad):
     a, _ = adapter(sse_message(bad, "end_turn"))
     r = await a.generate(MSGS, schema=DocAnalysisLike, thinking=True)
@@ -257,10 +267,14 @@ def test_bedrock_client_chosen():
 
 
 @pytest.mark.live
-@pytest.mark.skipif(not os.environ.get("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY not set")
+@pytest.mark.skipif(
+    not os.environ.get("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY not set"
+)
 async def test_live_claude_smoke():
     a = AnthropicAdapter(ep_claude(max_tokens_fast=200))
     r = await a.generate(
-        [{"role": "user", "content": "Say hello in one word."}], schema=None, thinking=False
+        [{"role": "user", "content": "Say hello in one word."}],
+        schema=None,
+        thinking=False,
     )
     assert r.text.strip()

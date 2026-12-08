@@ -17,7 +17,9 @@ from blog_agent.research.crawl_farm import CrawlFarmFetcher
 class Relay:
     def __init__(self) -> None:
         self.requests: list[tuple[dict[str, str], dict]] = []
-        self.replies: list[web.StreamResponse | Callable[[dict], web.StreamResponse]] = []
+        self.replies: list[
+            web.StreamResponse | Callable[[dict], web.StreamResponse]
+        ] = []
         self.url = ""
 
     def reply_json(self, payload: dict) -> None:
@@ -47,7 +49,13 @@ async def relay() -> AsyncIterator[Relay]:
 
 
 async def test_fetch_ok(relay):
-    relay.reply_json({"statusCode": 200, "html": "<html><body><p>hi</p></body></html>", "finalUrl": "https://a.example/x"})
+    relay.reply_json(
+        {
+            "statusCode": 200,
+            "html": "<html><body><p>hi</p></body></html>",
+            "finalUrl": "https://a.example/x",
+        }
+    )
     pages = await CrawlFarmFetcher(relay.url, "k").fetch(["https://a.example/x"])
     page = pages["https://a.example/x"]
     assert page.doc_type == "html"
@@ -57,7 +65,9 @@ async def test_fetch_ok(relay):
 
 async def test_fetch_isolates_failures(relay):
     relay.reply_status(502)
-    relay.reply_json({"statusCode": 200, "html": "<p>ok</p>", "finalUrl": "https://b.example"})
+    relay.reply_json(
+        {"statusCode": 200, "html": "<p>ok</p>", "finalUrl": "https://b.example"}
+    )
     pages = await CrawlFarmFetcher(relay.url, "k", max_concurrency=1).fetch(
         ["https://a.example", "https://b.example"]
     )
@@ -67,7 +77,13 @@ async def test_fetch_isolates_failures(relay):
 
 
 async def test_fetch_keys_by_requested_url(relay):
-    relay.reply_json({"statusCode": 200, "html": "<p>ok</p>", "finalUrl": "https://a.example/after-redirect"})
+    relay.reply_json(
+        {
+            "statusCode": 200,
+            "html": "<p>ok</p>",
+            "finalUrl": "https://a.example/after-redirect",
+        }
+    )
     pages = await CrawlFarmFetcher(relay.url, "k").fetch(["https://a.example/before"])
     page = pages["https://a.example/before"]
     assert page.requested_url == "https://a.example/before"
@@ -126,7 +142,9 @@ async def test_connection_failure_logged_without_relay_address(caplog):
 
 async def test_non_object_body_is_isolated(relay):
     relay.replies.append(web.json_response(["not", "an", "object"]))
-    relay.reply_json({"statusCode": 200, "html": "<p>ok</p>", "finalUrl": "https://b.example"})
+    relay.reply_json(
+        {"statusCode": 200, "html": "<p>ok</p>", "finalUrl": "https://b.example"}
+    )
     pages = await CrawlFarmFetcher(relay.url, "k", max_concurrency=1).fetch(
         ["https://a.example", "https://b.example"]
     )

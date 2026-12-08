@@ -6,8 +6,14 @@ from tests.fakes import FakeFetcher, FakeSearch, make_hit
 
 
 async def test_tavily_search_flattens_in_query_order():
-    a = {"title": "A", "url": "https://a.example/", "content": "ca", "score": 0.8,
-         "published_date": "2026-01-01", "raw_content": "raw a"}
+    a = {
+        "title": "A",
+        "url": "https://a.example/",
+        "content": "ca",
+        "score": 0.8,
+        "published_date": "2026-01-01",
+        "raw_content": "raw a",
+    }
     b = {"title": "B", "url": "https://b.example/", "content": "cb", "score": 0.6}
     mock = AsyncMock(side_effect=[{"results": [a]}, {"results": [b]}])
     with patch("tavily.AsyncTavilyClient.search", mock):
@@ -16,8 +22,12 @@ async def test_tavily_search_flattens_in_query_order():
         {**a},
         {**b, "published_date": None, "raw_content": None},
     ]
-    mock.assert_any_await(query="q1", max_results=2, include_raw_content="text", topic="news")
-    mock.assert_any_await(query="q2", max_results=2, include_raw_content="text", topic="news")
+    mock.assert_any_await(
+        query="q1", max_results=2, include_raw_content="text", topic="news"
+    )
+    mock.assert_any_await(
+        query="q2", max_results=2, include_raw_content="text", topic="news"
+    )
 
 
 async def test_fake_search_records_calls_and_exhausts_to_empty():
@@ -30,7 +40,9 @@ async def test_fake_search_records_calls_and_exhausts_to_empty():
 
 
 async def test_fake_fetcher_returns_error_page_for_unknown_url():
-    ok = FetchedPage("https://a.example/", "https://a.example/", "<p>x</p>", "x", "html")
+    ok = FetchedPage(
+        "https://a.example/", "https://a.example/", "<p>x</p>", "x", "html"
+    )
     ff = FakeFetcher({"https://a.example/": ok})
     out = await ff.fetch(["https://a.example/", "https://b.example/"])
     assert out["https://a.example/"] is ok

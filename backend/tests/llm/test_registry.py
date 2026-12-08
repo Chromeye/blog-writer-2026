@@ -37,7 +37,9 @@ def write(tmp_path, *entries):
 
 
 def test_env_expansion(tmp_path):
-    eps = load_models(write(tmp_path, LOCAL), env={"LOCAL_LLM_URL": "http://gpu.example:8080/v1"})
+    eps = load_models(
+        write(tmp_path, LOCAL), env={"LOCAL_LLM_URL": "http://gpu.example:8080/v1"}
+    )
     assert eps["a"].base_url == "http://gpu.example:8080/v1"
 
 
@@ -46,13 +48,19 @@ def test_defaults_match_guide(tmp_path):
     assert (e.platform, e.enabled, e.thinking_control) == ("api", True, "none")
     assert e.use_for == ["thinking", "fast"]
     assert (e.effort_thinking, e.effort_fast) == ("medium", "low")
-    assert (e.max_tokens_thinking, e.max_tokens_fast, e.timeout_s) == (20000, 4000, 1800)
+    assert (e.max_tokens_thinking, e.max_tokens_fast, e.timeout_s) == (
+        20000,
+        4000,
+        1800,
+    )
     assert e.temperature_thinking is None and e.temperature_fast is None
 
 
 def test_expansion_inside_lists(tmp_path):
     entry = {**LOCAL, "use_for": ["${SLOT}"]}
-    eps = load_models(write(tmp_path, entry), env={"LOCAL_LLM_URL": "u", "SLOT": "fast"})
+    eps = load_models(
+        write(tmp_path, entry), env={"LOCAL_LLM_URL": "u", "SLOT": "fast"}
+    )
     assert eps["a"].use_for == ["fast"]
 
 
@@ -76,12 +84,16 @@ def test_error_never_includes_key_value(tmp_path):
 
 def test_disabled_entries_skipped(tmp_path):
     off = {**LOCAL, "id": "b", "enabled": False, "base_url": "${NOT_SET}"}
-    assert list(load_models(write(tmp_path, LOCAL, off), env={"LOCAL_LLM_URL": "u"})) == ["a"]
+    assert list(
+        load_models(write(tmp_path, LOCAL, off), env={"LOCAL_LLM_URL": "u"})
+    ) == ["a"]
 
 
 def test_disabled_entry_needs_no_key(tmp_path):
     off = {**CLAUDE, "enabled": False}
-    assert list(load_models(write(tmp_path, LOCAL, off), env={"LOCAL_LLM_URL": "u"})) == ["a"]
+    assert list(
+        load_models(write(tmp_path, LOCAL, off), env={"LOCAL_LLM_URL": "u"})
+    ) == ["a"]
 
 
 def test_malformed_json_is_registry_error(tmp_path):
@@ -99,7 +111,10 @@ def test_no_enabled_models(tmp_path):
 
 def test_file_order_kept(tmp_path):
     b = {**LOCAL, "id": "b"}
-    assert list(load_models(write(tmp_path, b, LOCAL), env={"LOCAL_LLM_URL": "u"})) == ["b", "a"]
+    assert list(load_models(write(tmp_path, b, LOCAL), env={"LOCAL_LLM_URL": "u"})) == [
+        "b",
+        "a",
+    ]
 
 
 def test_duplicate_ids_rejected(tmp_path):
@@ -109,7 +124,9 @@ def test_duplicate_ids_rejected(tmp_path):
 
 def test_unknown_field_rejected(tmp_path):
     with pytest.raises(RegistryError, match="modle"):
-        load_models(write(tmp_path, {**LOCAL, "modle": "x"}), env={"LOCAL_LLM_URL": "u"})
+        load_models(
+            write(tmp_path, {**LOCAL, "modle": "x"}), env={"LOCAL_LLM_URL": "u"}
+        )
 
 
 @pytest.mark.parametrize(
@@ -128,13 +145,20 @@ def test_provider_rules(tmp_path, entry):
 
 
 def test_bedrock_with_region_ok(tmp_path):
-    entry = {**CLAUDE, "platform": "bedrock", "aws_region": "eu-central-1", "api_key_env": None}
+    entry = {
+        **CLAUDE,
+        "platform": "bedrock",
+        "aws_region": "eu-central-1",
+        "api_key_env": None,
+    }
     assert load_models(write(tmp_path, entry), env={})["c"].aws_region == "eu-central-1"
 
 
 def test_example_file_loads(tmp_path):
     example = Path(__file__).resolve().parents[3] / "deploy" / "models.example.json"
-    eps = load_models(example, env={"LOCAL_LLM_URL": "http://llm.test/v1", "LOCAL_LLM_KEY": "k"})
+    eps = load_models(
+        example, env={"LOCAL_LLM_URL": "http://llm.test/v1", "LOCAL_LLM_KEY": "k"}
+    )
     assert list(eps) == ["local-qwen"]
     assert eps["local-qwen"].local is True
 

@@ -47,7 +47,9 @@ async def test_fast_role_defaults_to_no_thinking():
 
 
 async def test_empty_then_ok_retries_without_thinking():
-    fa = FakeAdapter([LLMResult("", None, "length"), LLMResult("plan", None, "complete")])
+    fa = FakeAdapter(
+        [LLMResult("", None, "length"), LLMResult("plan", None, "complete")]
+    )
     r = await client(fa).call("analyser", MSGS)
     assert r.text == "plan" and fa.thinking_flags == [True, False]
 
@@ -68,10 +70,12 @@ async def test_twice_empty_raises():
 
 
 async def test_schema_without_parse_is_bad():
-    fa = FakeAdapter([
-        LLMResult("garbage", None, "complete"),
-        LLMResult("", Plan(title="t"), "complete"),
-    ])
+    fa = FakeAdapter(
+        [
+            LLMResult("garbage", None, "complete"),
+            LLMResult("", Plan(title="t"), "complete"),
+        ]
+    )
     r = await client(fa).call("analyser", MSGS, schema=Plan)
     assert r.parsed == Plan(title="t") and fa.thinking_flags == [True, False]
 
@@ -83,7 +87,9 @@ async def test_text_with_parsed_is_good_even_if_blank_text():
 
 
 async def test_length_with_text_is_bad():
-    fa = FakeAdapter([LLMResult("cut off", None, "length"), LLMResult("full", None, "complete")])
+    fa = FakeAdapter(
+        [LLMResult("cut off", None, "length"), LLMResult("full", None, "complete")]
+    )
     r = await client(fa).call("writer", MSGS)
     assert r.text == "full"
 
@@ -117,7 +123,9 @@ async def test_adapters_cached_per_model_id():
         built.append(entry.id)
         return fa
 
-    c = LLMClient({"t": ep("t"), "f": ep("f")}, ModelChoice("t", "f"), adapter_factory=factory)
+    c = LLMClient(
+        {"t": ep("t"), "f": ep("f")}, ModelChoice("t", "f"), adapter_factory=factory
+    )
     await c.call("writer", MSGS)
     await c.call("analyser", MSGS)
     await c.call("router", MSGS)

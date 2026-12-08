@@ -99,7 +99,9 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
         previous_plan=state.get("article_plan", ""),
         plan_feedback=plan_feedback,
         force_plan=bool(state.get("force_plan")),
-        chat_notes=chat_notes(state.get("chat_history", []), state.get("user_topic", "")),
+        chat_notes=chat_notes(
+            state.get("chat_history", []), state.get("user_topic", "")
+        ),
     )
     try:
         result = await ctx.llm.call(
