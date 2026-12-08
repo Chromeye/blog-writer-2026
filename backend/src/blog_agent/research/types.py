@@ -32,3 +32,24 @@ class PageFetcher(Protocol):
     async def fetch(self, urls: list[str]) -> dict[str, FetchedPage]:
         """Fetch every URL; the result has an entry per requested URL."""
         ...
+
+
+class SearchHit(TypedDict):
+    title: str
+    url: str
+    content: str
+    score: float
+    published_date: str | None
+    raw_content: str | None
+
+
+class SearchClient(Protocol):
+    async def search(
+        self,
+        queries: list[str],
+        *,
+        max_results: int,
+        topic: Literal["general", "news"] = "news",
+    ) -> list[SearchHit]:
+        """Run every query; hits are flattened in query order."""
+        ...
