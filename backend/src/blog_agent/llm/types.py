@@ -1,7 +1,7 @@
 """Shared LLM types."""
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel
 
@@ -26,4 +26,36 @@ class LLMResult:
 class ProviderAdapter(Protocol):
     async def generate(
         self, messages: list[Message], *, schema: type[BaseModel] | None, thinking: bool
+    ) -> LLMResult: ...
+
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMOutputError(Exception):
+    """The model produced no usable output for a role."""
+
+    reason = "returned empty output"
+
+    def __init__(self, role: Role) -> None:
+        super().__init__(f"{role}: model {self.reason}")
+        self.role = role
+
+
+class EmptyLLMOutput(LLMOutputError):
+    """Empty, truncated or unparseable output, even after the retry."""
+
+
+class LLMRefusal(LLMOutputError):
+    reason = "refused"
+
+
+class LLMCaller(Protocol):
+    async def call(
+        self,
+        role: Role,
+        messages: list[Message],
+        *,
+        schema: type[T] | None = None,
+        thinking: bool | None = None,
     ) -> LLMResult: ...

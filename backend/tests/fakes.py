@@ -2,7 +2,10 @@
 
 from typing import Literal
 
+from pydantic import BaseModel
+
 from blog_agent.llm.registry import ModelEntry
+from blog_agent.llm.types import LLMResult, Message, Role
 from blog_agent.research.types import FetchedPage, SearchHit
 
 
@@ -81,3 +84,40 @@ def ep_claude(**kw: object) -> ModelEntry:
     }
     fields.update(kw)
     return ModelEntry(**fields)  # type: ignore[arg-type]
+
+
+def ok(text: str = "", parsed: BaseModel | None = None) -> LLMResult:
+    return LLMResult(text, parsed, "complete")
+
+
+def empty() -> LLMResult:
+    return LLMResult("", None, "complete")
+
+
+def length() -> LLMResult:
+    return LLMResult("", None, "length")
+
+
+class FakeLLM:
+    """Stands in for a finished LLMClient: scripted results per role, no retry logic."""
+
+    def __init__(self, script: dict[Role, list[LLMResult | Exception]]) -> None:
+        self._script = {role: list(items) for role, items in script.items()}
+        self.calls: list[tuple[Role, bool | None, list[Message]]] = []
+
+    async def call(
+        self,
+        role: Role,
+        messages: list[Message],
+        *,
+        schema: type[BaseModel] | None = None,
+        thinking: bool | None = None,
+    ) -> LLMResult:
+        self.calls.append((role, thinking, messages))
+        queue = self._script.get(role)
+        if not queue:
+            raise AssertionError(f"FakeLLM has no scripted result left for role {role!r}")
+        item = queue.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
