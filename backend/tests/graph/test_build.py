@@ -1,0 +1,529 @@
+import inspect
+import os
+import uuid
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import START
+from langgraph.types import Command
+
+from blog_agent.graph.build import build_graph
+from blog_agent.graph.context import RunParams
+from blog_agent.graph.hitl import (
+    CHANGE_TOPIC,
+    FEEDBACK,
+    MAX_CYCLES_OPTIONS,
+    ONE_MORE_ROUND,
+    RETRY,
+    RETRY_NO_THINKING,
+    WRITE_ANYWAY,
+    HumanChoice,
+    RunCancelled,
+    question,
+)
+from blog_agent.graph.nodes.main import appraiser, finished, main_gate_handlers
+from blog_agent.graph.prompts import (
+    ArticlePlan,
+    DocAnalysis,
+    QuerySelection,
+    ResearchQueries,
+    RoutedReply,
+)
+from blog_agent.persistence import open_checkpointer
+from tests.fakes import FakeLLM, FakeSearch, make_ctx, make_hit, ok
+
+TOPIC = "AI video"
+INPUT = {"user_topic": TOPIC, "company": "streameye"}
+
+
+def article(word: str, lines: int = 30) -> str:
+    """Text that survives clean_text and is long enough for is_bad."""
+    return "\n".join(
+        f"The {word} report sentence number {i} carries several useful words."
+        for i in range(lines)
+    )
+
+
+def good_hit(url: str = "https://a.example/1"):
+    return make_hit(url, 0.9, raw=article("tavily"))
+
+
+def gen(*queries):
+    return ok(parsed=ResearchQueries(queries=list(queries)))
+
+
+def sel(*queries):
+    return ok(parsed=QuerySelection(has_relevant_queries=True, queries=list(queries)))
+
+
+def plan(text: str = "PLAN"):
+    return ok(parsed=ArticlePlan(has_enough_material=True, plan=text))
+
+
+def asks(*questions):
+    return ok(parsed=ArticlePlan(has_enough_material=False, questions=list(questions)))
+
+
+WRITE_VERDICT = ok(parsed=DocAnalysis(verdict="write"))
+
+
+def script(**extra) -> dict:
+    """A full happy path: research, plan, write verdict, article, validator pass."""
+    s = {
+        "query_gen": [gen("q")] * 3,
+        "query_select": [sel("s")],
+        "analyser": [plan(), WRITE_VERDICT],
+        "writer": [ok("ARTICLE")],
+        "validator": [ok("_PASS_")],
+    }
+    for role, items in extra.items():
+        s[role] = items
+    return s
+
+
+def ctx_for(llm_script: dict, hits=None, **kw):
+    return make_ctx(
+        llm=FakeLLM(llm_script),
+        search=FakeSearch(hits if hits is not None else [[good_hit()]]),
+        **kw,
+    )
+
+
+def cfg():
+    return {"configurable": {"thread_id": uuid.uuid4().hex}}
+
+
+def kind(out) -> str:
+    return out["__interrupt__"][0].value["kind"]
+
+
+def calls(ctx, role):
+    return [c for c in ctx.llm.calls if c[0] == role]
+
+
+def prompt_text(call) -> str:
+    return "\n".join(m["content"] for m in call[2])
+
+
+async def resume(g, c, ctx, **reply):
+    return await g.ainvoke(Command(resume=reply), c, context=ctx)
+
+
+# --- end to end ------------------------------------------------------------------
+
+
+async def test_happy_path_pauses_for_plan_then_finishes():
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(script())
+    out = await g.ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "plan_approval"
+    assert out["__interrupt__"][0].value["details"]["plan"] == "PLAN"
+    out = await resume(g, c, ctx, option="approve")
+    assert kind(out) == "finished"
+    assert out["final_article"] == "ARTICLE"
+    value = out["__interrupt__"][0].value
+    assert value["stage"] == 6
+    assert value["options"] == []
+    assert value["details"] == {
+        "reached_max_feedbacks": False,
+        "last_validator_feedback": "",
+    }
+    assert [c[0] for c in ctx.llm.calls].count("validator") == 1
+
+
+async def test_human_feedback_pass_resets_cycles():
+    llm_script = script(
+        writer=[ok("ARTICLE"), ok("ARTICLE 2"), ok("ARTICLE 3"), ok("ARTICLE 4")],
+        validator=[ok("fb1"), ok("fb2"), ok("fb3"), ok("_PASS_")],
+    )
+    ctx = ctx_for(llm_script, params=RunParams(max_feedback_cycles=1))
+    g, c = build_graph(InMemorySaver()), cfg()
+    await g.ainvoke(INPUT, c, context=ctx)
+    out = await resume(g, c, ctx, option="approve")
+    # First pass: fb1 → rewrite → fb2 at the limit → completed with the last feedback.
+    assert kind(out) == "finished"
+    assert out["__interrupt__"][0].value["details"] == {
+        "reached_max_feedbacks": True,
+        "last_validator_feedback": "fb2",
+    }
+    assert out["feedback_cycles"] == 1
+    assert out["final_article"] == "ARTICLE 2"
+
+    out = await resume(g, c, ctx, text="make it shorter")
+    assert kind(out) == "finished"
+    writer_calls = calls(ctx, "writer")
+    assert "make it shorter" in prompt_text(writer_calls[2])
+    # With the counter reset the pass gets a full feedback round: fb3 → rewrite → pass.
+    assert len(calls(ctx, "validator")) == 4
+    assert out["final_article"] == "ARTICLE 4"
+    assert out["feedback_cycles"] == 1
+    assert out["reached_max_feedbacks"] is False
+    assert out["human_feedback"] == ""
+    assert out["__interrupt__"][0].value["details"] == {
+        "reached_max_feedbacks": False,
+        "last_validator_feedback": "",
+    }
+
+
+async def test_change_topic_restarts_research():
+    llm_script = script(
+        query_gen=[gen("old")] * 3 + [gen("new")] * 3,
+        query_select=[sel("s-old"), sel("s-new")],
+    )
+    hits = [
+        [make_hit("https://a.example/1", 0.1)],
+        [good_hit("https://b.example/2")],
+    ]
+    ctx = ctx_for(llm_script, hits)
+    g, c = build_graph(InMemorySaver()), cfg()
+    out = await g.ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "no_relevant_results"
+    out = await resume(g, c, ctx, option="change_topic", text="new")
+    assert kind(out) == "plan_approval"
+    assert out["user_topic"] == "new"
+    new_gen = calls(ctx, "query_gen")[3:]
+    assert len(new_gen) == 3
+    assert all("Topic: new" in prompt_text(call) for call in new_gen)
+    assert [d["url"] for d in out["result_docs"]] == ["https://b.example/2"]
+
+
+async def test_change_topic_from_writer_subgraph_restarts_in_parent():
+    """A Command.PARENT from the writer gate restarts research, and only that."""
+    llm_script = script(
+        query_gen=[gen("old")] * 3 + [gen("deep")] + [gen("new")] * 3,
+        query_select=[sel("s-old"), sel("s-new")],
+        analyser=[asks("what about pricing?"), plan(), WRITE_VERDICT],
+    )
+    hits = [
+        [good_hit("https://a.example/1")],
+        [make_hit("https://a.example/low", 0.1)],  # additional_search: below cutoff
+        [good_hit("https://b.example/2")],
+    ]
+    ctx = ctx_for(llm_script, hits)
+    g, c = build_graph(InMemorySaver()), cfg()
+    out = await g.ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "no_relevant_results"
+    state = await g.aget_state(c)
+    assert state.tasks[0].name == "writer_graph"
+
+    out = await resume(g, c, ctx, option="change_topic", text="new")
+    # No error from the appraiser: it did not run next to start_research.
+    assert kind(out) == "plan_approval"
+    assert out["user_topic"] == "new"
+    assert out["research_round"] == 1
+    assert out["additional_questions"] == []
+    assert [d["url"] for d in out["result_docs"]] == ["https://b.example/2"]
+    new_gen = calls(ctx, "query_gen")[4:]
+    assert len(new_gen) == 3
+    assert all("Topic: new" in prompt_text(call) for call in new_gen)
+    assert out["chat_history"][-1]["text"] == "new"
+    assert out["chat_history"][-1]["in_reply_to"] == "no_relevant_results"
+
+    out = await resume(g, c, ctx, option="approve")
+    assert kind(out) == "finished"
+
+
+async def test_write_anyway_forces_plan():
+    llm_script = script(analyser=[asks("q1?"), plan(), WRITE_VERDICT])
+    ctx = ctx_for(llm_script, params=RunParams(max_cycles=1))
+    g, c = build_graph(InMemorySaver()), cfg()
+    out = await g.ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "max_cycles"
+    value = out["__interrupt__"][0].value
+    assert value["stage"] == 1
+    assert value["options"] == MAX_CYCLES_OPTIONS
+    assert value["details"] == {"rounds": 1, "questions": ["q1?"]}
+    out = await resume(g, c, ctx, option="write_anyway")
+    assert kind(out) == "plan_approval"
+    analyser_calls = calls(ctx, "analyser")
+    assert "Questions are not allowed" not in prompt_text(analyser_calls[0])
+    assert "Questions are not allowed" in prompt_text(analyser_calls[1])
+    out = await resume(g, c, ctx, option="approve")
+    assert kind(out) == "finished"
+    # The parent sees the writer subgraph's state once the subgraph has ended.
+    assert out["force_plan"] is False
+
+
+async def test_one_more_round_runs_another_search_round():
+    llm_script = script(
+        query_gen=[gen("q")] * 3 + [gen("extra")],
+        query_select=[sel("s"), sel("s2")],
+        analyser=[asks("q1?"), plan(), WRITE_VERDICT],
+    )
+    hits = [[good_hit()], [good_hit("https://b.example/2")]]
+    ctx = ctx_for(llm_script, hits, params=RunParams(max_cycles=1))
+    g, c = build_graph(InMemorySaver()), cfg()
+    out = await g.ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "max_cycles"
+    out = await resume(g, c, ctx, option="one_more_round")
+    assert kind(out) == "plan_approval"
+    assert out["max_cycles_bonus"] == 1
+    assert out["research_round"] == 2
+    # The second round researches the analyser's question.
+    assert "q1?" in prompt_text(calls(ctx, "query_gen")[3])
+    assert [d["url"] for d in out["result_docs"]] == [
+        "https://a.example/1",
+        "https://b.example/2",
+    ]
+
+
+async def test_cancel_raises_run_cancelled():
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(script())
+    await g.ainvoke(INPUT, c, context=ctx)
+    with pytest.raises(RunCancelled):
+        await resume(g, c, ctx, option="cancel")
+
+
+async def test_history_not_duplicated_across_subgraphs():
+    llm_script = script(
+        analyser=[plan("PLAN 1"), plan("PLAN 2"), WRITE_VERDICT],
+        router=[ok(parsed=RoutedReply(option="feedback"))],
+    )
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(llm_script)
+    await g.ainvoke(INPUT, c, context=ctx)
+    out = await resume(g, c, ctx, text="add a pricing section")
+    assert kind(out) == "plan_approval"
+    assert out["__interrupt__"][0].value["details"]["plan"] == "PLAN 2"
+    out = await resume(g, c, ctx, option="approve")
+    assert kind(out) == "finished"
+    assert [t["text"] for t in out["chat_history"]] == [
+        "add a pricing section",
+        "Approve plan",
+    ]
+
+
+class FlakySearch(FakeSearch):
+    """Raises a code error on the first call, then behaves."""
+
+    def __init__(self, hits_per_call):
+        super().__init__(hits_per_call)
+        self.failed = False
+
+    async def search(self, queries, *, max_results, topic="news"):
+        if not self.failed:
+            self.failed = True
+            raise ValueError("boom")
+        return await super().search(queries, max_results=max_results, topic=topic)
+
+
+async def test_invariant_failure_then_retry_from_checkpoint():
+    ctx = make_ctx(llm=FakeLLM(script()), search=FlakySearch([[good_hit()]]))
+    g, c = build_graph(InMemorySaver()), cfg()
+    with pytest.raises(ValueError, match="boom"):
+        await g.ainvoke(INPUT, c, context=ctx)
+    out = await g.ainvoke(None, c, context=ctx)
+    assert kind(out) == "plan_approval"
+    # Query generation and selection were not repeated.
+    assert len(calls(ctx, "query_gen")) == 3
+    assert len(calls(ctx, "query_select")) == 1
+
+
+async def test_subgraph_events_are_namespaced_under_writer_graph():
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(script())
+    namespaces = [
+        ns
+        async for ns, _chunk in g.astream(
+            INPUT, c, context=ctx, subgraphs=True, stream_mode="updates"
+        )
+    ]
+    assert any(ns and ns[0].startswith("writer_graph:") for ns in namespaces)
+
+
+# --- structure ---------------------------------------------------------------------
+
+
+def _returns_command(spec) -> bool:
+    fn = getattr(spec.runnable, "afunc", None) or getattr(spec.runnable, "func", None)
+    return fn is not None and inspect.signature(fn).return_annotation is Command
+
+
+def _builders():
+    g = build_graph()
+    subs = dict(g.get_subgraphs())
+    return {
+        "main": g.builder,
+        "writer_graph": subs["writer_graph"].builder,
+        "graph_validator": subs["graph_validator"].builder,
+    }
+
+
+def test_graph_shape():
+    b = _builders()
+    assert set(b["main"].nodes) == {
+        "start_research",
+        "series_queries",
+        "query_select",
+        "tavily_searcher",
+        "writer_graph",
+        "appraiser",
+        "graph_validator",
+        "finished",
+        "main_gate",
+    }
+    assert set(b["writer_graph"].nodes) == {
+        "analyser",
+        "writer_gate",
+        "deep_researcher",
+        "additional_search",
+        "write_check",
+        "write",
+    }
+    assert set(b["graph_validator"].nodes) == {
+        "validator",
+        "write_with_feedback",
+        "validator_gate",
+    }
+    assert b["main"].edges == {
+        (START, "start_research"),
+        ("series_queries", "query_select"),
+        ("graph_validator", "finished"),
+    }
+    assert b["writer_graph"].edges == {(START, "analyser")}
+    assert b["graph_validator"].edges == set()
+    assert set(b["main"].branches) == {"start_research"}
+    assert set(b["graph_validator"].branches) == {START}
+
+
+def test_no_command_node_has_a_fixed_out_edge():
+    for name, builder in _builders().items():
+        commanding = {n for n, spec in builder.nodes.items() if _returns_command(spec)}
+        assert commanding, name
+        for start, _end in builder.edges:
+            assert start not in commanding, (name, start)
+    main = _builders()["main"]
+    assert _returns_command(main.nodes["writer_graph"])
+    assert _returns_command(main.nodes["appraiser"])
+
+
+# --- appraiser, finished and the main gate's handlers ---------------------------------
+
+
+async def run_appraiser(state, **ctx_kw):
+    from langgraph.runtime import Runtime
+
+    return await appraiser(state, Runtime(context=make_ctx(**ctx_kw)))
+
+
+async def test_appraiser_article_goes_to_validation():
+    cmd = await run_appraiser({"final_article": "A", "research_round": 9})
+    assert cmd.goto == "graph_validator" and not cmd.update
+
+
+async def test_appraiser_out_of_rounds_asks():
+    state = {"research_round": 3, "additional_questions": ["q?"]}
+    cmd = await run_appraiser(state)
+    assert cmd.goto == "main_gate"
+    assert cmd.update["pending"] == question(
+        "max_cycles",
+        1,
+        cmd.update["pending"]["message"],
+        MAX_CYCLES_OPTIONS,
+        details={"rounds": 3, "questions": ["q?"]},
+    )
+    # The bonus round raises the limit.
+    cmd = await run_appraiser({**state, "max_cycles_bonus": 1})
+    assert cmd.goto == "start_research"
+
+
+async def test_appraiser_questions_start_another_round():
+    cmd = await run_appraiser({"research_round": 1, "additional_questions": ["q?"]})
+    assert cmd.goto == "start_research"
+    assert cmd.update == {"research_round": 2}
+
+
+async def test_appraiser_without_article_or_questions_raises():
+    with pytest.raises(ValueError, match="No article and no additional queries"):
+        await run_appraiser({"research_round": 1})
+
+
+async def test_finished_asks_for_feedback():
+    cmd = await finished(
+        {"reached_max_feedbacks": True, "last_validator_feedback": "fb"}
+    )
+    assert cmd.goto == "main_gate"
+    assert cmd.update["pending"] == question(
+        "finished",
+        6,
+        "The article is completed. Tell me what to change and I'll revise it.",
+        [],
+        details={"reached_max_feedbacks": True, "last_validator_feedback": "fb"},
+    )
+    cmd = await finished({})
+    assert cmd.update["pending"]["details"] == {
+        "reached_max_feedbacks": False,
+        "last_validator_feedback": "",
+    }
+
+
+def test_main_gate_handler_kinds():
+    assert set(main_gate_handlers()) == {
+        "no_queries",
+        "no_relevant_results",
+        "all_walled",
+        "max_cycles",
+        "empty_output",
+        "finished",
+    }
+
+
+def test_max_cycles_handler():
+    h = main_gate_handlers()["max_cycles"]
+    ctx = make_ctx()
+    state = {"research_round": 3, "max_cycles_bonus": 1}
+    cmd = h(state, HumanChoice(WRITE_ANYWAY, None), ctx)
+    assert cmd.goto == "writer_graph" and cmd.update == {"force_plan": True}
+    cmd = h(state, HumanChoice(ONE_MORE_ROUND, None), ctx)
+    assert cmd.goto == "start_research"
+    assert cmd.update == {"max_cycles_bonus": 2, "research_round": 4}
+    cmd = h(state, HumanChoice(CHANGE_TOPIC, "new"), ctx)
+    assert cmd.goto == "start_research" and cmd.graph is None
+    assert cmd.update["user_topic"] == "new" and cmd.update["result_docs"] is None
+    assert h(state, HumanChoice(FEEDBACK, "hm"), ctx) is None
+
+
+def test_empty_output_handler_retries_query_select():
+    h = main_gate_handlers()["empty_output"]
+    state = {"pending": {"retry_node": "query_select"}}
+    assert h(state, HumanChoice(RETRY, None), make_ctx()).goto == "query_select"
+    cmd = h(state, HumanChoice(RETRY_NO_THINKING, None), make_ctx())
+    assert cmd.update == {"thinking_off_once": True}
+
+
+def test_finished_handler():
+    h = main_gate_handlers()["finished"]
+    cmd = h({}, HumanChoice(FEEDBACK, "shorter"), make_ctx())
+    assert cmd.goto == "graph_validator"
+    assert cmd.update == {
+        "human_feedback": "shorter",
+        "feedback_cycles": 0,
+        "reached_max_feedbacks": False,
+        "last_validator_feedback": "",
+    }
+    assert h({}, HumanChoice(RETRY, None), make_ctx()) is None
+
+
+# --- Postgres ----------------------------------------------------------------------
+
+
+@pytest.mark.pg
+async def test_resume_from_postgres_in_new_graph():
+    db = os.environ["TEST_DATABASE_URL"]
+    c = cfg()
+    ctx = ctx_for(script())
+    async with open_checkpointer(db) as saver:
+        out = await build_graph(saver).ainvoke(INPUT, c, context=ctx)
+    assert kind(out) == "plan_approval"
+    # A fresh saver and graph stand in for a server restart.
+    ctx2 = ctx_for(
+        {
+            "analyser": [WRITE_VERDICT],
+            "writer": [ok("ARTICLE")],
+            "validator": [ok("_PASS_")],
+        }
+    )
+    async with open_checkpointer(db) as saver2:
+        out = await build_graph(saver2).ainvoke(
+            Command(resume={"option": "approve"}), c, context=ctx2
+        )
+    assert kind(out) == "finished"
+    assert out["final_article"] == "ARTICLE"
+    assert out["user_topic"] == TOPIC
