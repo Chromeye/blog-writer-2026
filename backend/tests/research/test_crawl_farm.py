@@ -111,6 +111,17 @@ async def test_failure_logged_without_key(relay, caplog):
         await CrawlFarmFetcher(relay.url, "secret-key").fetch(["https://a.example"])
     assert "https://a.example" in caplog.text
     assert "secret-key" not in caplog.text
+    assert "status 502" in caplog.text
+    assert relay.url not in caplog.text and "127.0.0.1" not in caplog.text
+
+
+async def test_connection_failure_logged_without_relay_address(caplog):
+    relay_url = "http://127.0.0.1:1/fetch-html"  # nothing listens on port 1
+    with caplog.at_level(logging.WARNING):
+        pages = await CrawlFarmFetcher(relay_url, "k").fetch(["https://a.example"])
+    assert pages["https://a.example"].doc_type == "error"
+    assert "https://a.example" in caplog.text
+    assert "127.0.0.1" not in caplog.text
 
 
 async def test_non_object_body_is_isolated(relay):

@@ -44,8 +44,13 @@ class CrawlFarmFetcher(PageFetcher):
             ):
                 resp.raise_for_status()
                 data = await resp.json()
+        # Log the page URL and the status or error type only: aiohttp's messages
+        # name the relay's address.
+        except aiohttp.ClientResponseError as exc:
+            logger.warning("Crawl farm fetch failed for %s: status %s", url, exc.status)
+            return failed
         except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
-            logger.warning("Crawl farm fetch failed for %s: %s", url, exc)
+            logger.warning("Crawl farm fetch failed for %s: %s", url, type(exc).__name__)
             return failed
 
         if not isinstance(data, dict):
