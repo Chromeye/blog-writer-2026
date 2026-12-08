@@ -10,6 +10,8 @@ deploy/models.json
 modules/
 data/
 blog_samples/
+# Articles written by the terminal CLI
+articles/
 
 # OS / editors
 .DS_Store

@@ -1,8 +1,10 @@
 """Environment-driven settings. Everything environment-specific comes from `.env`."""
 
+import os
 from pathlib import Path
 from typing import Literal
 
+from dotenv import dotenv_values
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +21,18 @@ class EnvSettings(BaseSettings):
     crawl_farm_key: SecretStr
     tone_samples_dir: Path
     app_env: Literal["dev", "prod"] = "dev"
+
+
+def load_env_file(path: Path = REPO_ROOT / ".env") -> None:
+    """Copy `.env` into `os.environ` for the SDKs that read it (AWS, LangSmith, adapters).
+
+    Variables already set in the process win; a missing file is not an error.
+    Empty values (`NAME=`, as in `.env.example`) stay unset: the Bedrock SDK would
+    take an empty `AWS_BEARER_TOKEN_BEDROCK` as a key and skip the AWS credential chain.
+    """
+    for name, value in dotenv_values(path).items():
+        if value and name not in os.environ:
+            os.environ[name] = value
 
 
 def load_settings() -> EnvSettings:
