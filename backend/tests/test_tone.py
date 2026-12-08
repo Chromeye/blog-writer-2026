@@ -1,0 +1,69 @@
+import random
+from pathlib import Path
+
+from blog_agent.tone import ToneLibrary, ToneSample, normalize_sample
+
+
+def test_tone_company_then_default(tmp_path):
+    (tmp_path / "streameye").mkdir()
+    (tmp_path / "streameye" / "a_post.md").write_text("S")
+    (tmp_path / "default").mkdir()
+    (tmp_path / "default" / "d.md").write_text("D")
+    lib = ToneLibrary(tmp_path)
+    assert [s.body for s in lib.sample("Streameye")] == ["S"]
+    assert [s.body for s in lib.sample("Chromeye")] == ["D"]
+    assert lib.sample("Streameye")[0].title == "a post"
+
+
+def test_bom_stripped():
+    assert normalize_sample(Path("a_b.md"), "﻿Body") == ToneSample("a b", "Body")
+
+
+def test_h2_is_not_a_title():
+    assert normalize_sample(Path("a_b.md"), "## Sub\nBody") == ToneSample(
+        "a b", "## Sub\nBody"
+    )
+
+
+def test_title_from_file_name():
+    assert normalize_sample(Path("my_great-post.md"), "Body") == ToneSample(
+        "my great post", "Body"
+    )
+
+
+def test_title_from_h1():
+    assert normalize_sample(
+        Path("x.md"), "\n# Real Title\n\nBody\n\n\n\nMore"
+    ) == ToneSample("Real Title", "Body\n\nMore")
+
+
+def test_title_from_front_matter():
+    raw = '---\ntitle: "Real Title"\ndate: 2026-01-01\n---\n# Other\nBody'
+    assert normalize_sample(Path("x.md"), raw) == ToneSample(
+        "Real Title", "# Other\nBody"
+    )
+
+
+def test_front_matter_without_title_uses_h1():
+    assert normalize_sample(Path("x.md"), "---\ndate: 1\n---\n# H\nB").title == "H"
+
+
+def test_front_matter_after_bom():
+    raw = "﻿---\ntitle: 'T'\n---\nBody"
+    assert normalize_sample(Path("x.md"), raw) == ToneSample("T", "Body")
+
+
+def test_tone_samples_at_most_k(tmp_path):
+    d = tmp_path / "acme"
+    d.mkdir()
+    for i in range(7):
+        (d / f"post_{i}.md").write_text(f"body {i}")
+    lib = ToneLibrary(tmp_path)
+    got = lib.sample("acme", rng=random.Random(1))
+    assert len(got) == 5
+    assert got == lib.sample("acme", rng=random.Random(1))
+    assert len(lib.sample("acme", k=10)) == 7
+
+
+def test_tone_missing_root_returns_empty(tmp_path):
+    assert ToneLibrary(tmp_path / "nope").sample("x") == []
