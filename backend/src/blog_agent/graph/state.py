@@ -14,11 +14,16 @@ def queries_reducer(left: list[str] | None, right: list[str] | None) -> list[str
 def docs_reducer(
     left: list[ResearchDoc] | None, right: list[ResearchDoc] | None
 ) -> list[ResearchDoc]:
-    """Append only docs whose URL we haven't seen (kills subgraph echo and repeats)."""
+    """Append only docs whose URL we haven't seen (kills subgraph echo and repeats).
+
+    None is an explicit reset signal, as in `queries_reducer`.
+    """
+    if right is None:
+        return []
     left = left or []
     seen = {d["url"] for d in left}
     out = list(left)
-    for d in right or []:
+    for d in right:
         if d["url"] not in seen:
             seen.add(d["url"])
             out.append(d)

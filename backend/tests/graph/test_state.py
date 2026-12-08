@@ -18,7 +18,6 @@ def test_docs_reducer_dedupes_by_url():
     a, b = _doc("https://a.example"), _doc("https://b.example")
     assert docs_reducer([a], [a, b]) == [a, b]
     assert docs_reducer(None, [a]) == [a]
-    assert docs_reducer([a], None) == [a]
 
 
 def test_queries_reducer_none_resets():
@@ -54,3 +53,9 @@ def test_run_params_defaults():
     assert (p.query_researchers, p.max_cycles, p.doc_relevance_cutoff) == (3, 3, 0.5)
     assert (p.max_feedback_cycles, p.word_target, p.max_doc_chars) == (2, 2000, 12000)
     assert "Output well structured markdown" in p.instructions
+
+
+def test_docs_reducer_none_resets():
+    a = _doc("https://a.example")
+    assert docs_reducer([a], None) == []
+    assert docs_reducer(None, None) == []
