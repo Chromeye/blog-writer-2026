@@ -1,12 +1,16 @@
 """Shared test fakes. Import as `from tests.fakes import ...`."""
 
+from datetime import date
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
+from blog_agent.graph.context import RunContext, RunParams
 from blog_agent.llm.registry import ModelEntry
 from blog_agent.llm.types import LLMResult, Message, Role
 from blog_agent.research.types import FetchedPage, SearchHit
+from blog_agent.tone import ToneLibrary
 
 
 def make_hit(
@@ -121,3 +125,17 @@ class FakeLLM:
         if isinstance(item, Exception):
             raise item
         return item
+
+
+def make_ctx(**overrides: object) -> RunContext:
+    """A RunContext with default params and inert fakes; override any field via kw."""
+    fields: dict[str, object] = {
+        "params": RunParams(),
+        "llm": FakeLLM({}),
+        "search": FakeSearch([]),
+        "fetcher": FakeFetcher({}),
+        "tone": ToneLibrary(Path("/nonexistent-tone-samples")),
+        "today": date(2026, 12, 7),
+    }
+    fields.update(overrides)
+    return RunContext(**fields)  # type: ignore[arg-type]
