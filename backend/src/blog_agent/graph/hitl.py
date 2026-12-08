@@ -180,6 +180,9 @@ def make_gate(name: str, handlers: Mapping[GateKind, Handler]) -> Callable:
             )
 
         reply: HumanReply = interrupt(q) or {}
+        # The Cancel button exists in every state, so it wins whatever was offered.
+        if reply.get("option") == CANCEL:
+            raise RunCancelled(f"cancelled at {q['kind']}")
         choice = await resolve_reply(reply, q, runtime.context.llm)
 
         text = _clean(reply.get("text"))
@@ -193,7 +196,7 @@ def make_gate(name: str, handlers: Mapping[GateKind, Handler]) -> Callable:
             in_reply_to=q["kind"],
         )
 
-        if choice is not None and choice.option == CANCEL:
+        if choice is not None and choice.option == CANCEL:  # free text routed to Cancel
             raise RunCancelled(f"cancelled at {q['kind']}")
 
         needs_text = {o["id"] for o in q["options"] if o.get("needs_text")}

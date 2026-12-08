@@ -230,11 +230,16 @@ def _retry(state, choice, ctx):
     return None  # FEEDBACK and anything else: re-ask
 
 
-def build(handlers=None, kind="no_relevant_results", message=MESSAGE):
+def build(
+    handlers=None,
+    kind="no_relevant_results",
+    message=MESSAGE,
+    options=NO_RELEVANT_OPTIONS,
+):
     def ask(state):
         return Command(
             goto="gate",
-            update={"pending": question(kind, 1, message, NO_RELEVANT_OPTIONS)},
+            update={"pending": question(kind, 1, message, options)},
         )
 
     g = StateGraph(CommonState)
@@ -345,6 +350,24 @@ async def test_cancel_raises():
     await g.ainvoke({"user_topic": "t"}, cfg, context=ctx)
     with pytest.raises(RunCancelled):
         await g.ainvoke(Command(resume={"option": "cancel"}), cfg, context=ctx)
+
+
+async def test_cancel_wins_even_when_not_offered():
+    called = []
+
+    def handler(state, choice, ctx):
+        called.append(choice)
+        return Command(goto="retried")
+
+    g = build(
+        handlers={"plan_approval": handler}, kind="plan_approval", options=PLAN_OPTIONS
+    )
+    cfg, ctx = _cfg(), make_ctx()
+    await g.ainvoke({"user_topic": "t"}, cfg, context=ctx)
+    with pytest.raises(RunCancelled):
+        await g.ainvoke(Command(resume={"option": "cancel"}), cfg, context=ctx)
+    assert called == []
+    assert ctx.llm.calls == []
 
 
 async def test_missing_handler_is_an_error():
