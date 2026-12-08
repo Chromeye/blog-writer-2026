@@ -40,8 +40,8 @@
       "enabled": false,
       "provider": "anthropic",
       "platform": "bedrock",
-      "aws_region": "<region>",
-      "model": "anthropic.claude-opus-5-5",
+      "aws_region": "us-east-1",
+      "model": "global.anthropic.claude-opus-5-5",
       "thinking_control": "anthropic_effort",
       "effort_thinking": "high",
       "effort_fast": "low"

@@ -27,10 +27,10 @@ The order matters: when nothing is chosen in Settings, each dropdown defaults to
 | `id` | string | yes | | any unique string, e.g. `local-qwen` | Stored in Settings and on each article's run. Don't rename an `id` that's in use. |
 | `label` | string | yes | | free text | Shown in the Settings dropdowns. Say where it runs, e.g. `Qwen 3.8 27B · local GPU`. |
 | `provider` | string | yes | | `openai_compatible`, `anthropic` | `openai_compatible`: any local OpenAI-compatible server (llama.cpp / llama-swap, vLLM, Ollama, LM Studio, ...) or OpenAI itself. `anthropic`: Claude through the Anthropic SDK. |
-| `model` | string | yes | | the model name the server expects | Local servers: the name the server lists (e.g. `Qwen3.8-27B-AWQ-INT4`). OpenAI: the OpenAI model id. Claude API: e.g. `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. Bedrock: the Bedrock id, e.g. `anthropic.claude-opus-5-5`. |
+| `model` | string | yes | | the model name the server expects | Local servers: the name the server lists (e.g. `Qwen3.8-27B-AWQ-INT4`). OpenAI: the OpenAI model id. Claude API: e.g. `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. Bedrock: a cross-region inference profile id, e.g. `global.anthropic.claude-opus-5-5` (routes worldwide) or a geography profile such as `us.anthropic.claude-opus-5-5` (stays in that geography). The bare `anthropic.claude-opus-5-5` id is rejected (no on-demand throughput). |
 | `base_url` | string | `openai_compatible`: yes. `anthropic`: no | none | a URL ending in `/v1` for OpenAI-compatible servers | Usually `${LOCAL_LLM_URL}`. OpenAI: `https://api.openai.com/v1`. Leave out for Claude unless you go through a proxy. |
-| `platform` | string | no | `api` | `api`, `bedrock` | `anthropic` only. `api` = the Claude API with an API key. `bedrock` = Claude on AWS Bedrock: authenticates with `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) from `.env`, or, if that is unset, the default AWS credential chain (e.g. `AWS_PROFILE` with an AWS CLI login, or access keys). No `api_key_env`. |
-| `aws_region` | string | with `platform: bedrock` | none | an AWS region, e.g. `eu-central-1` | `anthropic` + `bedrock` only. |
+| `platform` | string | no | `api` | `api`, `bedrock` | `anthropic` only. `api` = the Claude API with an API key. `bedrock` = Claude on AWS Bedrock through the Bedrock runtime endpoint (Messages API via InvokeModel): authenticates with `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) from `.env`, or, if that is unset, the default AWS credential chain (e.g. `AWS_PROFILE` with an AWS CLI login, or access keys). No `api_key_env`. |
+| `aws_region` | string | with `platform: bedrock` | none | an AWS region, e.g. `us-east-1` | `anthropic` + `bedrock` only. The region whose runtime endpoint receives the calls; the inference profile in `model` must be available there. |
 | `api_key_env` | string | no | none | the **name** of an env var, e.g. `LOCAL_LLM_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | If set, that variable must exist in `.env` when the model is enabled. Leave out for local servers without a key, and for Bedrock. |
 | `local` | boolean | no | `false` | `true`, `false` | `true` = runs on your own hardware. Used for the default choice and the "may cause model reloads on the GPU" note. Cloud models are marked as such in Settings, because choosing one sends sources and drafts to that provider. |
 | `use_for` | list | no | `["thinking", "fast"]` | any of `thinking`, `fast` | Which dropdowns list this model. |
@@ -110,8 +110,8 @@ For Ollama and LM Studio, which value works depends on the server version and th
       "enabled": false,
       "provider": "anthropic",
       "platform": "bedrock",
-      "aws_region": "<region>",
-      "model": "anthropic.claude-opus-5-5",
+      "aws_region": "us-east-1",
+      "model": "global.anthropic.claude-opus-5-5",
       "thinking_control": "anthropic_effort",
       "effort_thinking": "high",
       "effort_fast": "low"

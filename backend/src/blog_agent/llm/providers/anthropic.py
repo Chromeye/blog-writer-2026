@@ -8,7 +8,7 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-from anthropic import AsyncAnthropic, AsyncAnthropicBedrockMantle, transform_schema
+from anthropic import AsyncAnthropic, AsyncAnthropicBedrock, transform_schema
 from pydantic import BaseModel, ValidationError
 
 from blog_agent.llm.registry import ModelEntry
@@ -38,7 +38,7 @@ class AnthropicAdapter(ProviderAdapter):
         self,
         entry: ModelEntry,
         env: Mapping[str, str] = os.environ,
-        client: AsyncAnthropic | AsyncAnthropicBedrockMantle | None = None,
+        client: AsyncAnthropic | AsyncAnthropicBedrock | None = None,
     ) -> None:
         self._entry = entry
         # No network at construction. SDK default retries are kept (429/529 overload).
@@ -47,9 +47,9 @@ class AnthropicAdapter(ProviderAdapter):
     @staticmethod
     def _build_client(
         entry: ModelEntry, env: Mapping[str, str]
-    ) -> AsyncAnthropic | AsyncAnthropicBedrockMantle:
+    ) -> AsyncAnthropic | AsyncAnthropicBedrock:
         if entry.platform == "bedrock":
-            return AsyncAnthropicBedrockMantle(
+            return AsyncAnthropicBedrock(
                 aws_region=entry.aws_region, timeout=entry.timeout_s
             )
         # Empty or unset key: let the SDK do its default credential lookup.

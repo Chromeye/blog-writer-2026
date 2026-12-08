@@ -3,7 +3,7 @@ import os
 
 import httpx2
 import pytest
-from anthropic import AsyncAnthropic, AsyncAnthropicBedrockMantle
+from anthropic import AsyncAnthropic, AsyncAnthropicBedrock
 from pydantic import BaseModel
 
 from blog_agent.llm.providers import make_adapter
@@ -262,7 +262,7 @@ def test_bedrock_client_chosen():
         ep_claude(platform="bedrock", aws_region="eu-west-1", api_key_env=None),
         env={},
     )
-    assert isinstance(a._client, AsyncAnthropicBedrockMantle)
+    assert isinstance(a._client, AsyncAnthropicBedrock)
     assert a._client.aws_region == "eu-west-1"
 
 
