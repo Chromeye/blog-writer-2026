@@ -490,6 +490,10 @@ CHANGED = {
     "force_plan": False,
     "force_write": False,
     "thinking_off_once": False,
+    "feedback_cycles": 0,
+    "reached_max_feedbacks": False,
+    "last_validator_feedback": "",
+    "human_feedback": "",
 }
 
 
