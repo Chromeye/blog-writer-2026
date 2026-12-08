@@ -270,12 +270,24 @@ async def test_deep_researcher_empty_output_asks():
     assert cmd.update["thinking_off_once"] is False
 
 
-async def test_deep_researcher_invariants_raise():
+async def test_deep_researcher_without_questions_raises():
     with pytest.raises(ValueError, match="no additional questions"):
         await deep_researcher(state(additional_questions=[]), rt())
-    llm = FakeLLM({"query_gen": [ok(parsed=ResearchQueries(queries=["  "]))]})
-    with pytest.raises(ValueError, match="No queries for the additional questions"):
-        await deep_researcher(state(additional_questions=["q"]), rt(llm=llm))
+
+
+@pytest.mark.parametrize("queries", [[], ["  "]])
+async def test_deep_researcher_no_queries_asks_like_empty_output(queries):
+    """No usable queries is a model-output dead end, not a code error."""
+    llm = FakeLLM({"query_gen": [ok(parsed=ResearchQueries(queries=queries))]})
+    cmd = await deep_researcher(
+        state(additional_questions=["q"], thinking_off_once=True), rt(llm=llm)
+    )
+    assert cmd.goto == WRITER_GATE
+    pending = cmd.update["pending"]
+    assert pending["kind"] == "empty_output"
+    assert pending["retry_node"] == "deep_researcher"
+    assert pending["options"] == EMPTY_OUTPUT_OPTIONS
+    assert cmd.update["thinking_off_once"] is False
 
 
 # --- write_check ------------------------------------------------------------------------

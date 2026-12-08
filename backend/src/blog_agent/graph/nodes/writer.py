@@ -178,7 +178,11 @@ async def deep_researcher(state: dict, runtime: Runtime[RunContext]) -> Command:
     raw = parsed.queries if isinstance(parsed, ResearchQueries) else []
     queries = [q.strip() for q in raw if q.strip()]
     if not queries:
-        raise ValueError("No queries for the additional questions")
+        # No usable queries: the same dead end as empty output.
+        log.warning("deep researcher returned no queries")
+        return _ask_empty(
+            RESEARCH_STAGE, DEEP_RESEARCH_EMPTY_MESSAGE, DEEP_RESEARCHER, update
+        )
 
     next_round = state.get("research_round", 1) + 1
     report("research_round", round=next_round)
