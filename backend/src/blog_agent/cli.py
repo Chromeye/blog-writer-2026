@@ -11,6 +11,7 @@ import asyncio
 import sys
 import traceback
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -135,7 +136,9 @@ def _render(q: PendingQuestion, values: dict, out: Out) -> None:
         case "no_relevant_results":
             out(f"Best results (cutoff {d.get('cutoff')}):")
             for b in d.get("best", []):
-                out(f"  {b['score']:.2f}  {b['title']}  {b['url']}")
+                score = b.get("score")
+                shown = f"{score:.2f}" if isinstance(score, int | float) else "----"
+                out(f"  {shown}  {b.get('title', '')}  {b.get('url', '')}")
         case "all_walled":
             out("Walled or empty pages:")
             for url in d.get("urls", []):
@@ -179,7 +182,7 @@ def _read_reply(q: PendingQuestion, ask: Ask) -> HumanReply | None:
 def _save_article(articles_dir: Path, thread_id: str, article: str) -> Path:
     articles_dir.mkdir(parents=True, exist_ok=True)
     path = articles_dir / f"{thread_id}.md"
-    path.write_text(article)
+    path.write_text(article, encoding="utf-8")
     return path
 
 
@@ -325,7 +328,14 @@ def _context(settings: EnvSettings, args: argparse.Namespace) -> RunContext:
 async def _run(
     settings: EnvSettings, ctx: RunContext, thread_id: str, first_input
 ) -> int:
-    async with open_checkpointer(settings.database_url) as saver:
+    async with AsyncExitStack() as stack:
+        try:
+            saver = await stack.enter_async_context(
+                open_checkpointer(settings.database_url)
+            )
+        except Exception as exc:  # noqa: BLE001 - never echo the URL: it holds secrets
+            print(f"Cannot reach the database: {type(exc).__name__}", file=sys.stderr)
+            return 1
         return await drive(build_graph(saver), ctx, thread_id, first_input)
 
 

@@ -1,9 +1,14 @@
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from blog_agent.cli import drive, parse_answer
+from blog_agent.cli import _render, _save_article, drive, parse_answer
 from blog_agent.graph.build import build_graph
-from blog_agent.graph.hitl import NO_RELEVANT_OPTIONS, PLAN_OPTIONS, REASK_PREFIX
+from blog_agent.graph.hitl import (
+    NO_RELEVANT_OPTIONS,
+    PLAN_OPTIONS,
+    REASK_PREFIX,
+    question,
+)
 from blog_agent.graph.prompts import RoutedReply
 from blog_agent.llm.types import EmptyLLMOutput
 from tests.fakes import FakeLLM, make_ctx, make_hit, ok
@@ -336,3 +341,48 @@ def test_context_uses_flags_then_defaults(cli_mod, monkeypatch):
     )
     cli_mod._context(type("S", (), {"models_file": "m.json"})(), args)
     assert (built[0].thinking_model, built[0].fast_model) == ("cloud", "loc")
+
+
+def test_render_best_results_without_a_score():
+    q = question(
+        "no_relevant_results",
+        1,
+        "Nothing relevant.",
+        NO_RELEVANT_OPTIONS,
+        details={
+            "cutoff": 0.5,
+            "best": [
+                {"title": "T1", "url": "https://a.example/1", "score": 0.42},
+                {"title": "T2", "url": "https://a.example/2"},
+            ],
+        },
+    )
+    out = Out()
+    _render(q, {}, out)
+    assert "  0.42  T1  https://a.example/1" in out
+    assert "  ----  T2  https://a.example/2" in out
+
+
+def test_saved_article_is_utf8(tmp_path):
+    path = _save_article(tmp_path, "t", "Café — naïve “quotes” 🎬")
+    assert path.read_bytes().decode("utf-8") == "Café — naïve “quotes” 🎬"
+
+
+def test_main_unreachable_database_exits_1_without_the_url(cli_mod, monkeypatch, capsys):
+    from contextlib import asynccontextmanager
+
+    import psycopg
+
+    @asynccontextmanager
+    async def unreachable(url):
+        raise psycopg.OperationalError(f"connection to {url} failed")
+        yield
+
+    settings = type("S", (), {"database_url": "postgresql://u:hunter2@db.example/b"})
+    monkeypatch.setattr(cli_mod, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli_mod, "_context", lambda settings, args: "ctx")
+    monkeypatch.setattr(cli_mod, "open_checkpointer", unreachable)
+    assert cli_mod.main(["resume", "--thread", "t"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "Cannot reach the database: OperationalError\n"
+    assert "db.example" not in captured.out + captured.err
