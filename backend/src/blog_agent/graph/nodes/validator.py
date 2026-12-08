@@ -71,7 +71,8 @@ async def validator(state: dict, runtime: Runtime[RunContext]) -> Command:
         raise ValueError("Both article and plan are required here!")
 
     cycles = state.get("feedback_cycles", 0)
-    report("validator_cycle", cycle=cycles + 1, of=params.max_feedback_cycles)
+    # Counts validator passes: one per feedback round, plus the last check.
+    report("validator_cycle", cycle=cycles + 1, of=params.max_feedback_cycles + 1)
 
     thinking, update = _thinking(state)
     try:
@@ -189,7 +190,10 @@ def validator_gate_handlers() -> dict[GateKind, Handler]:
                 goto=WRITE_WITH_FEEDBACK, update={"human_feedback": choice.text}
             )
         if choice.option == FINISH:
-            return Command(goto=END, update={"reached_max_feedbacks": False})
+            return Command(
+                goto=END,
+                update={"reached_max_feedbacks": False, "last_validator_feedback": ""},
+            )
         return None
 
     return {"validator_empty": validator_empty, **empty_output_handlers()}

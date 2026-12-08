@@ -99,7 +99,18 @@ async def test_validator_reports_cycle(monkeypatch):
     )
     llm = FakeLLM({"validator": [ok("_PASS_")]})
     await validator(vstate(feedback_cycles=1), rt(llm=llm))
-    assert events == [("validator_cycle", {"cycle": 2, "of": 2})]
+    assert events == [("validator_cycle", {"cycle": 2, "of": 3})]
+
+
+async def test_validator_reports_last_pass_within_total(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        "blog_agent.graph.nodes.validator.report",
+        lambda kind, **d: events.append((kind, d)),
+    )
+    llm = FakeLLM({"validator": [ok("- still wrong")]})
+    await validator(vstate(feedback_cycles=2), rt(llm=llm))
+    assert events == [("validator_cycle", {"cycle": 3, "of": 3})]
 
 
 async def test_validator_empty_asks_human():
@@ -204,7 +215,8 @@ def test_validator_empty_handler():
     assert cmd.goto == "write_with_feedback"
     assert cmd.update == {"human_feedback": "cut the intro"}
     cmd = h({}, HumanChoice(FINISH, None), make_ctx())
-    assert cmd.goto == END and cmd.update == {"reached_max_feedbacks": False}
+    assert cmd.goto == END
+    assert cmd.update == {"reached_max_feedbacks": False, "last_validator_feedback": ""}
     assert h({}, HumanChoice(FEEDBACK, "hm"), make_ctx()) is None
 
 

@@ -134,6 +134,29 @@ async def test_analyser_questions_go_to_deep_research():
     assert "pending" not in cmd.update
 
 
+async def test_analyser_questions_clear_plan_without_feedback():
+    llm = FakeLLM({"analyser": [asks("q")]})
+    cmd = await analyser(state(article_plan="OLD"), rt(llm=llm))
+    assert cmd.goto == "deep_researcher" and cmd.update["article_plan"] == ""
+
+
+async def test_analyser_questions_during_revision_keep_plan():
+    llm = FakeLLM({"analyser": [asks("q")]})
+    cmd = await analyser(
+        state(article_plan="P1", plan_feedback="add pricing"), rt(llm=llm)
+    )
+    assert cmd.goto == "deep_researcher"
+    assert "article_plan" not in cmd.update
+    # The next pass still sees the previous plan next to the feedback.
+    llm2 = FakeLLM({"analyser": [plan("P2")]})
+    await analyser(
+        state(article_plan="P1", plan_feedback="add pricing", **cmd.update),
+        rt(llm=llm2),
+    )
+    user = user_prompt(llm2)
+    assert "<previous_plan>\nP1\n</previous_plan>" in user and "add pricing" in user
+
+
 async def test_analyser_stops_researching_at_round_limit():
     llm = FakeLLM({"analyser": [asks("q")]})
     cmd = await analyser(state(research_round=3), rt(llm=llm))
@@ -165,10 +188,18 @@ async def test_analyser_empty_output_asks():
     assert cmd.goto == WRITER_GATE
     pending = cmd.update["pending"]
     assert pending["kind"] == "empty_output" and pending["retry_node"] == "analyser"
+    assert pending["stage"] == 1
     assert [o["id"] for o in pending["options"]] == [
         o["id"] for o in EMPTY_OUTPUT_OPTIONS
     ]
     assert cmd.update["thinking_off_once"] is False
+
+
+async def test_analyser_empty_output_during_revision_is_plan_stage():
+    llm = FakeLLM({"analyser": [EmptyLLMOutput("analyser")]})
+    cmd = await analyser(state(article_plan="P1", plan_feedback="x"), rt(llm=llm))
+    assert cmd.update["pending"]["kind"] == "empty_output"
+    assert cmd.update["pending"]["stage"] == 2
 
 
 async def test_analyser_neither_plan_nor_questions_asks():

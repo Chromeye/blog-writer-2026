@@ -88,13 +88,16 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
     if not topic:
         raise ValueError("User topic is missing.")
 
+    plan_feedback = state.get("plan_feedback", "")
+    # A revision belongs to the plan-approval stage; a first plan to research.
+    stage = PLAN_STAGE if plan_feedback else RESEARCH_STAGE
     thinking, update = _thinking(state)
     messages = analyser_prompt(
         topic,
         format_docs(docs, params.max_doc_chars),
         params.word_target,
         previous_plan=state.get("article_plan", ""),
-        plan_feedback=state.get("plan_feedback", ""),
+        plan_feedback=plan_feedback,
         force_plan=bool(state.get("force_plan")),
         chat_notes=chat_notes(state.get("chat_history", [])),
     )
@@ -104,7 +107,7 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
         )
     except LLMOutputError as exc:
         log.warning("analyser failed: %s", exc)
-        return _ask_empty(RESEARCH_STAGE, ANALYSER_EMPTY_MESSAGE, ANALYSER, update)
+        return _ask_empty(stage, ANALYSER_EMPTY_MESSAGE, ANALYSER, update)
 
     res = result.parsed
     if isinstance(res, ArticlePlan) and res.has_enough_material and res.plan:
@@ -135,14 +138,11 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
         )
     if isinstance(res, ArticlePlan) and res.questions:
         if state.get("research_round", 1) < research_limit(state, params):
-            return Command(
-                goto=DEEP_RESEARCHER,
-                update={
-                    **update,
-                    "article_plan": "",
-                    "additional_questions": res.questions,
-                },
-            )
+            research = {**update, "additional_questions": res.questions}
+            if not plan_feedback:
+                # A pending revision keeps the plan the feedback refers to.
+                research["article_plan"] = ""
+            return Command(goto=DEEP_RESEARCHER, update=research)
         # Out of research rounds: end without an article; the appraiser asks.
         return Command(
             goto=END, update={**update, "additional_questions": res.questions}
@@ -150,7 +150,7 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
 
     # Neither a plan nor questions: the same dead end as empty output.
     log.warning("analyser returned neither a plan nor questions")
-    return _ask_empty(RESEARCH_STAGE, ANALYSER_EMPTY_MESSAGE, ANALYSER, update)
+    return _ask_empty(stage, ANALYSER_EMPTY_MESSAGE, ANALYSER, update)
 
 
 async def deep_researcher(state: dict, runtime: Runtime[RunContext]) -> Command:
