@@ -30,13 +30,34 @@ def test_queries_reducer_appends():
 
 
 def test_chat_history_reducer_ignores_echo():
-    t = ChatTurn(id="1", text="hi", author=None, in_reply_to="plan_approval")
+    t = ChatTurn(
+        id="1",
+        text="hi",
+        author=None,
+        in_reply_to="plan_approval",
+        topic="t",
+        typed=True,
+    )
     assert history_reducer([t], [t]) == [t]
 
 
 def test_chat_history_reducer_appends_new_turns():
-    t1 = ChatTurn(id="1", text="hi", author=None, in_reply_to="plan_approval")
-    t2 = ChatTurn(id="2", text="more", author="Ann", in_reply_to="finished")
+    t1 = ChatTurn(
+        id="1",
+        text="hi",
+        author=None,
+        in_reply_to="plan_approval",
+        topic="t",
+        typed=True,
+    )
+    t2 = ChatTurn(
+        id="2",
+        text="more",
+        author="Ann",
+        in_reply_to="finished",
+        topic="t",
+        typed=True,
+    )
     assert history_reducer([t1], [t1, t2]) == [t1, t2]
     assert history_reducer(None, [t1]) == [t1]
 

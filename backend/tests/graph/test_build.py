@@ -241,6 +241,63 @@ async def test_change_topic_from_writer_subgraph_restarts_in_parent():
     assert kind(out) == "finished"
 
 
+async def test_chat_notes_follow_the_current_topic():
+    """Old-topic feedback and button presses never reach the new topic's prompts."""
+    llm_script = script(
+        query_gen=[gen("q")] * 6,
+        query_select=[sel("s"), sel("s2")],
+        router=[ok(parsed=RoutedReply(option="feedback"))] * 2,
+        analyser=[
+            plan("P1"),
+            plan("P1b"),
+            ok(parsed=DocAnalysis(verdict="research", questions=["more?"])),
+            plan("NEW"),
+            plan("NEW b"),
+        ],
+    )
+    hits = [[good_hit()], [good_hit("https://n.example/9")]]
+    ctx = ctx_for(llm_script, hits, params=RunParams(max_cycles=1))
+    g, c = build_graph(InMemorySaver()), cfg()
+    await g.ainvoke(INPUT, c, context=ctx)
+    out = await resume(g, c, ctx, text="focus on OLD-TOPIC-DETAIL")
+    assert "OLD-TOPIC-DETAIL" in prompt_text(calls(ctx, "analyser")[1])
+    out = await resume(g, c, ctx, option="approve")
+    assert kind(out) == "max_cycles"
+    out = await resume(g, c, ctx, option="change_topic", text="Robots in retail")
+    assert kind(out) == "plan_approval"
+
+    new_plan = prompt_text(calls(ctx, "analyser")[-1])
+    assert "Robots in retail" in new_plan
+    assert "OLD-TOPIC-DETAIL" not in new_plan
+    assert "Approve plan" not in new_plan
+    assert "Notes from the editor" not in new_plan
+
+    # Typed feedback on the new topic is passed on; the history keeps everything.
+    out = await resume(g, c, ctx, text="mention NEW-TOPIC-DETAIL")
+    revised = prompt_text(calls(ctx, "analyser")[-1])
+    assert "NEW-TOPIC-DETAIL" in revised and "OLD-TOPIC-DETAIL" not in revised
+    writer = (await g.aget_state(c, subgraphs=True)).tasks[0].state  # paused there
+    history = writer.values["chat_history"]
+    assert [(t["text"], t["topic"], t["typed"]) for t in history] == [
+        ("focus on OLD-TOPIC-DETAIL", TOPIC, True),
+        ("Approve plan", TOPIC, False),
+        ("Robots in retail", TOPIC, True),
+        ("mention NEW-TOPIC-DETAIL", "Robots in retail", True),
+    ]
+
+
+async def test_button_labels_never_reach_the_writer():
+    llm_script = script(writer=[ok("ARTICLE"), ok("ARTICLE 2")])
+    llm_script["validator"] = [ok("_PASS_"), ok("_PASS_")]
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(llm_script)
+    await g.ainvoke(INPUT, c, context=ctx)
+    await resume(g, c, ctx, option="approve")
+    await resume(g, c, ctx, text="make it shorter")
+    first, second = (prompt_text(call) for call in calls(ctx, "writer"))
+    assert "Approve plan" not in first + second
+    assert "make it shorter" in second
+
+
 async def test_write_anyway_without_plan_forces_plan_then_writes():
     # No write_check verdict is scripted: after approval it must not call the model.
     llm_script = script(analyser=[asks("q1?"), plan()])

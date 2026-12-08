@@ -23,7 +23,7 @@ from blog_agent.graph.nodes.validator import (
 )
 from blog_agent.llm.types import EmptyLLMOutput
 from blog_agent.research.types import ResearchDoc
-from tests.fakes import FakeLLM, make_ctx, ok
+from tests.fakes import FakeLLM, chat_turn, make_ctx, ok
 
 DOC = ResearchDoc(
     title="Doc one",
@@ -46,6 +46,7 @@ def vstate(**kw) -> dict:
     }
     base.update(kw)
     return base
+
 
 
 def rt(**overrides) -> Runtime[RunContext]:
@@ -139,7 +140,7 @@ async def test_validator_invariant_raises():
 
 async def test_write_with_feedback_applies_reviewer_feedback():
     llm = FakeLLM({"writer": [ok("NEW")]})
-    hist = [{"id": "1", "text": "no jargon", "author": None, "in_reply_to": "x"}]
+    hist = [chat_turn("no jargon")]
     cmd = await write_with_feedback(
         vstate(feedback="- add a link", chat_history=hist), rt(llm=llm)
     )

@@ -35,6 +35,8 @@ class ChatTurn(TypedDict):
     text: str
     author: str | None
     in_reply_to: str  # the question kind it answered
+    topic: str  # the article topic when the reply was given
+    typed: bool  # the editor typed text (not only pressed a button)
 
 
 def history_reducer(

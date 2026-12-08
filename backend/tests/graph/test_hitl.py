@@ -428,6 +428,8 @@ async def test_reply_recorded_in_history():
     assert turn["author"] == "Ana"
     assert turn["in_reply_to"] == "no_relevant_results"
     assert len(turn["id"]) == 32
+    assert turn["topic"] == "t"
+    assert turn["typed"] is True
 
 
 async def test_button_reply_recorded_with_option_label():
@@ -437,6 +439,21 @@ async def test_button_reply_recorded_with_option_label():
     turn = out["chat_history"][-1]
     assert turn["text"] == "Retry"
     assert turn["author"] is None
+    assert turn["typed"] is False
+    assert turn["topic"] == "t"
+
+
+async def test_button_with_text_is_a_typed_turn():
+    g, cfg, ctx = build(), _cfg(), make_ctx()
+    await g.ainvoke({"user_topic": "t"}, cfg, context=ctx)
+    out = await g.ainvoke(
+        Command(resume={"option": "change_topic", "text": "AI in retail"}),
+        cfg,
+        context=ctx,
+    )
+    turn = out["chat_history"][-1]
+    assert (turn["text"], turn["typed"]) == ("AI in retail", True)
+    assert turn["topic"] == "t"  # the topic the reply was given under
 
 
 async def test_handler_receives_state_choice_and_context():

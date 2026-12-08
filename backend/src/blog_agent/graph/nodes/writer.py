@@ -99,7 +99,7 @@ async def analyser(state: dict, runtime: Runtime[RunContext]) -> Command:
         previous_plan=state.get("article_plan", ""),
         plan_feedback=plan_feedback,
         force_plan=bool(state.get("force_plan")),
-        chat_notes=chat_notes(state.get("chat_history", [])),
+        chat_notes=chat_notes(state.get("chat_history", []), state.get("user_topic", "")),
     )
     try:
         result = await ctx.llm.call(
@@ -231,7 +231,7 @@ async def write(state: dict, runtime: Runtime[RunContext]) -> Command:
         format_docs(state.get("result_docs") or [], params.max_doc_chars),
         ctx.tone.sample(state.get("company", "")),
         params.instructions,
-        chat_notes(state.get("chat_history", [])),
+        chat_notes(state.get("chat_history", []), state.get("user_topic", "")),
     )
     try:
         result = await ctx.llm.call("writer", messages, thinking=thinking)

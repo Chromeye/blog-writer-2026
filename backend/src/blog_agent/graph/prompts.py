@@ -76,12 +76,14 @@ class RoutedReply(BaseModel):
 # --- helpers -----------------------------------------------------------------
 
 
-def chat_notes(history: list[ChatTurn]) -> str:
-    if not history:
+def chat_notes(history: list[ChatTurn], topic: str) -> str:
+    """What the editor typed while the article had this topic (no button presses)."""
+    notes = [
+        t["text"] for t in history if t.get("typed") and t.get("topic") == topic
+    ]
+    if not notes:
         return ""
-    return "Notes from the editor in chat:\n" + "\n".join(
-        f"- {t['text']}" for t in history
-    )
+    return "Notes from the editor in chat:\n" + "\n".join(f"- {n}" for n in notes)
 
 
 def format_tone_samples(samples: list[ToneSample]) -> str:

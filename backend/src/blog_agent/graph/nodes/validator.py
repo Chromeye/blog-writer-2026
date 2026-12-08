@@ -149,7 +149,7 @@ async def write_with_feedback(state: dict, runtime: Runtime[RunContext]) -> Comm
         article,
         plan,
         format_docs(state.get("result_docs") or [], ctx.params.max_doc_chars),
-        chat_notes(state.get("chat_history", [])),
+        chat_notes(state.get("chat_history", []), state.get("user_topic", "")),
     )
     try:
         result = await ctx.llm.call("writer", messages, thinking=thinking)

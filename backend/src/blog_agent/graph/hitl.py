@@ -218,6 +218,8 @@ def make_gate(name: str, handlers: Mapping[GateKind, Handler]) -> Callable:
             or "",
             author=reply.get("author"),
             in_reply_to=q["kind"],
+            topic=state.get("user_topic", ""),
+            typed=text is not None,
         )
 
         if choice is not None and choice.option == CANCEL:  # free text routed to Cancel

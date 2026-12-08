@@ -33,7 +33,7 @@ from blog_agent.graph.prompts import (
 from blog_agent.llm.types import EmptyLLMOutput
 from blog_agent.research.types import ResearchDoc
 from blog_agent.tone import ToneSample
-from tests.fakes import FakeLLM, make_ctx, ok
+from tests.fakes import FakeLLM, chat_turn, make_ctx, ok
 
 DOC = ResearchDoc(
     title="Doc one",
@@ -51,6 +51,7 @@ def state(**kw) -> dict:
     base = {"user_topic": "AI video", "company": "streameye", "result_docs": [DOC]}
     base.update(kw)
     return base
+
 
 
 def rt(**overrides) -> Runtime[RunContext]:
@@ -101,7 +102,7 @@ async def test_analyser_plan_goes_to_approval():
 
 async def test_analyser_prompt_inputs():
     llm = FakeLLM({"analyser": [plan()]})
-    hist = [{"id": "1", "text": "mention pricing", "author": None, "in_reply_to": "x"}]
+    hist = [chat_turn("mention pricing")]
     ctx = make_ctx(llm=llm, params=RunParams(word_target=1500, max_doc_chars=10))
     await analyser(state(chat_history=hist), Runtime(context=ctx))
     role, thinking, _ = llm.calls[0]
@@ -349,7 +350,7 @@ async def test_write_uses_company_tone():
     samples = [ToneSample("Old post", "Old body."), ToneSample("Other", "More.")]
     tone = FakeTone(samples)
     llm = FakeLLM({"writer": [ok("ARTICLE")]})
-    hist = [{"id": "1", "text": "keep it light", "author": None, "in_reply_to": "x"}]
+    hist = [chat_turn("keep it light")]
     cmd = await write(
         state(article_plan="P", chat_history=hist), rt(llm=llm, tone=tone)
     )

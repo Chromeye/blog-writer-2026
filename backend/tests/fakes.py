@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from blog_agent.graph.context import RunContext, RunParams
+from blog_agent.graph.state import ChatTurn
 from blog_agent.llm.registry import ModelEntry
 from blog_agent.llm.types import LLMResult, Message, Role
 from blog_agent.research.types import FetchedPage, SearchHit
@@ -26,6 +27,20 @@ def make_hit(
         score=score,
         published_date=None,
         raw_content=raw,
+    )
+
+
+def chat_turn(
+    text: str, *, id: str = "1", topic: str = "AI video", typed: bool = True
+) -> ChatTurn:
+    """A chat turn; by default one the editor typed under the topic "AI video"."""
+    return ChatTurn(
+        id=id,
+        text=text,
+        author=None,
+        in_reply_to="plan_approval",
+        topic=topic,
+        typed=typed,
     )
 
 

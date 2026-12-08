@@ -18,8 +18,8 @@ from blog_agent.graph.prompts import (
     write_prompt,
     write_with_feedback_prompt,
 )
-from blog_agent.graph.state import ChatTurn
 from blog_agent.tone import ToneSample
+from tests.fakes import chat_turn
 
 
 def _shape(msgs):
@@ -139,13 +139,22 @@ def test_router_prompt():
     assert "Nothing found." in u and "try again please" in u
 
 
-def test_chat_notes():
-    assert chat_notes([]) == ""
+def test_chat_notes_keeps_typed_turns_for_the_current_topic():
+    assert chat_notes([], "AI video") == ""
     h = [
-        ChatTurn(id="1", text="shorter", author=None, in_reply_to="plan_approval"),
-        ChatTurn(id="2", text="add data", author="A", in_reply_to="finished"),
+        chat_turn("shorter", id="1"),
+        chat_turn("Approve plan", id="2", typed=False),  # a button press
+        chat_turn("focus on the old angle", id="3", topic="Old topic"),
+        chat_turn("add data", id="4"),
     ]
-    assert chat_notes(h) == "Notes from the editor in chat:\n- shorter\n- add data"
+    assert (
+        chat_notes(h, "AI video")
+        == "Notes from the editor in chat:\n- shorter\n- add data"
+    )
+    assert chat_notes(h[1:3], "AI video") == ""
+    assert chat_notes(h, "Old topic") == (
+        "Notes from the editor in chat:\n- focus on the old angle"
+    )
 
 
 def test_format_tone_samples_same_shape():
