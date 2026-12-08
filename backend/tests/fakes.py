@@ -67,3 +67,17 @@ def ep(id: str, **kw: object) -> ModelEntry:
     }
     fields.update(kw)
     return ModelEntry(**fields)  # type: ignore[arg-type]
+
+
+def ep_claude(**kw: object) -> ModelEntry:
+    """A valid enabled anthropic ModelEntry; override fields via kw."""
+    fields: dict[str, object] = {
+        "id": "claude",
+        "label": "Claude",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "api_key_env": "ANTHROPIC_API_KEY",
+        "thinking_control": "anthropic_effort",
+    }
+    fields.update(kw)
+    return ModelEntry(**fields)  # type: ignore[arg-type]
