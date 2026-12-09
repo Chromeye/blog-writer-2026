@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: blog
     env_file: ../.env  # supplies POSTGRES_PASSWORD (compose interpolation would not read the repo-root .env)
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - blog_pgdata:/var/lib/postgresql/data
     healthcheck:

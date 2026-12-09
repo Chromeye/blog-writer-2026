@@ -61,7 +61,7 @@ For Ollama and LM Studio, which value works depends on the server version and th
 
 The cost of one call is `(input_tokens * price_in_per_mtok + output_tokens * price_out_per_mtok) / 1,000,000` USD. Local models have no prices and cost 0. For Claude, cache tokens (not used today) count as input.
 
-The prices in `deploy/models.example.json` are starting points, not authoritative: check them against the provider's pricing page (and, for Bedrock, the on-demand price for your region) before relying on the cost figures.
+The prices in `deploy/models.example.json` are unverified starting points as of 2026-12, not authoritative. The owner must check them against the provider's pricing page (and, for Bedrock, the on-demand price for your region) before relying on the cost figures.
 
 ## Rules checked at startup
 
