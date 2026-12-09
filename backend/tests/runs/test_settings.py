@@ -1,5 +1,4 @@
 import pytest
-from tests.fakes import ep
 
 from blog_agent.graph.context import RunParams
 from blog_agent.runs.settings import (
@@ -9,6 +8,7 @@ from blog_agent.runs.settings import (
     run_params,
     settings_from_data,
 )
+from tests.fakes import ep
 
 
 def test_numeric_defaults_match_run_params():
