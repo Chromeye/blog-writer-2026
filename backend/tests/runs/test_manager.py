@@ -2,6 +2,7 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
+from langgraph.types import Command
 
 from blog_agent.llm.registry import ModelChoice
 from blog_agent.runs.manager import Conflict
@@ -50,6 +51,57 @@ def two_runs() -> dict:
 
 def thread(article_id):
     return {"configurable": {"thread_id": str(article_id)}}
+
+
+async def until_status(q, status):
+    """Wait for an `article` event with this status on a bus subscription."""
+
+    async def watch():
+        while True:
+            kind, data = await q.get()
+            if kind == "article" and data["status"] == status:
+                return
+
+    await asyncio.wait_for(watch(), TIMEOUT)
+
+
+async def until(condition):
+    async def poll():
+        while not condition():
+            await asyncio.sleep(0.005)
+
+    await asyncio.wait_for(poll(), TIMEOUT)
+
+
+def hold(repo, method, when):
+    """Make `repo.<method>` wait on the returned gate when `when(args, kw)` holds.
+
+    Returns (gate, reached): `reached` is set once a held call is waiting.
+    """
+    gate, reached = asyncio.Event(), asyncio.Event()
+    original = getattr(repo, method)
+
+    async def held(*args, **kw):
+        if when(args, kw):
+            reached.set()
+            await gate.wait()
+        return await original(*args, **kw)
+
+    setattr(repo, method, held)
+    return gate, reached
+
+
+async def at_plan_approval(m, repo):
+    a = await new_article(repo)
+    await m.start(a.id)
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "needs_input"
+    return a
+
+
+def approve(m, article_id):
+    """Resume past plan approval (Task 7 adds `reply`; this is its scheduling step)."""
+    m._schedule(article_id, Command(resume={"option": "approve"}))
 
 
 async def test_start_runs_to_plan_approval(make_manager):
@@ -161,12 +213,13 @@ async def test_cancel_while_running(make_manager):
 
 async def test_cancel_while_queued(make_manager):
     search = BlockingSearch([[good_hit()], [good_hit()]])
-    m, repo, _ = make_manager(two_runs(), search=search, max_concurrent=1)
+    m, repo, bus = make_manager(two_runs(), search=search, max_concurrent=1)
     first, second = await new_article(repo), await new_article(repo, "Robots")
     await m.start(first.id)
     await entered(search)
-    await m.start(second.id)
-    await asyncio.sleep(0.1)
+    async with bus.subscribe(second.id) as q:
+        await m.start(second.id)
+        await until_status(q, "queued")
     assert (await repo.get_article(second.id)).status == "queued"
     out = await asyncio.wait_for(m.cancel(second.id), TIMEOUT)
     assert out.status == "cancelled"
@@ -181,12 +234,13 @@ async def test_cancel_while_queued(make_manager):
 
 async def test_cancelled_run_frees_its_slot(make_manager):
     search = BlockingSearch([[good_hit()]])
-    m, repo, _ = make_manager(two_runs(), search=search, max_concurrent=1)
+    m, repo, bus = make_manager(two_runs(), search=search, max_concurrent=1)
     first, second = await new_article(repo), await new_article(repo, "Robots")
     await m.start(first.id)
     await entered(search)
-    await m.start(second.id)
-    await asyncio.sleep(0.1)
+    async with bus.subscribe(second.id) as q:
+        await m.start(second.id)
+        await until_status(q, "queued")
     assert (await repo.get_article(second.id)).status == "queued"
     await asyncio.wait_for(m.cancel(first.id), TIMEOUT)
     search.release.set()
@@ -214,12 +268,13 @@ async def test_cancel_refused_once_completed(make_manager):
 
 async def test_concurrency_limit_queues(make_manager):
     search = BlockingSearch([[good_hit()], [good_hit()]])
-    m, repo, _ = make_manager(two_runs(), search=search, max_concurrent=1)
+    m, repo, bus = make_manager(two_runs(), search=search, max_concurrent=1)
     first, second = await new_article(repo), await new_article(repo, "Robots")
     await m.start(first.id)
     await entered(search)
-    await m.start(second.id)
-    await asyncio.sleep(0.2)
+    async with bus.subscribe(second.id) as q:
+        await m.start(second.id)
+        await until_status(q, "queued")
     assert m.is_running(second.id)
     assert (await repo.get_article(second.id)).status == "queued"
     assert search.entries == 1  # the second run has not started its research
@@ -334,12 +389,13 @@ async def test_delete_queued_article(make_manager):
 
 async def test_shutdown_fails_running_and_queued_runs(make_manager):
     search = BlockingSearch([[good_hit()], [good_hit()]])
-    m, repo, _ = make_manager(two_runs(), search=search, max_concurrent=1)
+    m, repo, bus = make_manager(two_runs(), search=search, max_concurrent=1)
     first, second = await new_article(repo), await new_article(repo, "Robots")
     await m.start(first.id)
     await entered(search)
-    await m.start(second.id)
-    await asyncio.sleep(0.1)
+    async with bus.subscribe(second.id) as q:
+        await m.start(second.id)
+        await until_status(q, "queued")
     tasks = [m._tasks[first.id], m._tasks[second.id]]
     await asyncio.wait_for(m.shutdown(), TIMEOUT)
     assert all(t.cancelled() for t in tasks)
@@ -366,3 +422,96 @@ async def test_unknown_model_fails_cleanly(make_manager):
     assert (await repo.messages(a.id))[-1].text.startswith(
         "Failed at Researching topic: "
     )
+
+
+# --- a cancel, shutdown or delete that lands while the run settles -----------------
+
+
+async def test_cancel_while_settling_into_completed_is_refused(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await at_plan_approval(m, repo)
+    # Hold the write that settles the run as completed.
+    gate, reached = hold(
+        repo, "update_article", lambda args, kw: kw.get("status") == "completed"
+    )
+    approve(m, a.id)
+    run_task = m._tasks[a.id]
+    await asyncio.wait_for(reached.wait(), TIMEOUT)
+    # The row still reads "validating", completed_at unset: cancel's check passes.
+    assert (await repo.get_article(a.id)).completed_at is None
+    cancelling = asyncio.create_task(m.cancel(a.id))
+    await until(lambda: run_task.cancelling() > 0)
+    gate.set()
+    with pytest.raises(Conflict):
+        await asyncio.wait_for(cancelling, TIMEOUT)
+    assert run_task.cancelled()
+    a = await repo.get_article(a.id)
+    assert (a.status, a.stage, a.article_md) == ("completed", 6, "ARTICLE")
+    assert a.completed_at is not None and a.pending_interrupt["kind"] == "finished"
+    msgs = await repo.messages(a.id)
+    assert msgs[-1].role == "agent" and msgs[-1].text == a.pending_interrupt["message"]
+    assert all(msg.text != "Cancelled." for msg in msgs)
+
+
+async def test_shutdown_while_settling_keeps_the_completed_article(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await at_plan_approval(m, repo)
+    # Hold the agent message: the row is already written as completed.
+    gate, reached = hold(repo, "add_message", lambda args, kw: args[1] == "agent")
+    approve(m, a.id)
+    run_task = m._tasks[a.id]
+    await asyncio.wait_for(reached.wait(), TIMEOUT)
+    stopping = asyncio.create_task(m.shutdown())
+    await until(lambda: run_task.cancelling() > 0)
+    gate.set()
+    await asyncio.wait_for(stopping, TIMEOUT)
+    assert run_task.cancelled()
+    a = await repo.get_article(a.id)
+    assert (a.status, a.error, a.failed_stage) == ("completed", None, None)
+    assert a.completed_at is not None and a.pending_interrupt["kind"] == "finished"
+    last = (await repo.messages(a.id))[-1]
+    assert (last.role, last.text) == ("agent", a.pending_interrupt["message"])
+
+
+async def test_cancel_while_settling_into_needs_input_cancels(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await new_article(repo)
+    gate, reached = hold(
+        repo, "update_article", lambda args, kw: kw.get("status") == "needs_input"
+    )
+    await m.start(a.id)
+    run_task = m._tasks[a.id]
+    await asyncio.wait_for(reached.wait(), TIMEOUT)
+    cancelling = asyncio.create_task(m.cancel(a.id))
+    await until(lambda: run_task.cancelling() > 0)
+    gate.set()
+    out = await asyncio.wait_for(cancelling, TIMEOUT)
+    # The run settled whole (question asked), then the cancel applied to it.
+    assert (out.status, out.pending_interrupt) == ("cancelled", None)
+    msgs = await repo.messages(a.id)
+    assert [x.role for x in msgs[-2:]] == ["agent", "system"]
+    assert msgs[-2].options[0]["id"] == "approve"  # the plan question was asked
+    assert msgs[-1].text == "Cancelled."
+    assert not m.is_running(a.id)
+
+
+async def test_delete_while_settling_leaves_nothing(make_manager, graph):
+    m, repo, bus = make_manager(script())
+    a = await new_article(repo)
+    gate, reached = hold(repo, "add_message", lambda args, kw: args[1] == "agent")
+    await m.start(a.id)
+    await asyncio.wait_for(reached.wait(), TIMEOUT)
+    run_task = m._tasks[a.id]
+    async with bus.subscribe(a.id) as q:
+        deleting = asyncio.create_task(m.delete(a.id))
+        await until(lambda: run_task.cancelling() > 0)
+        gate.set()
+        await asyncio.wait_for(deleting, TIMEOUT)
+        events = drain(q)
+    assert run_task.cancelled()
+    assert await repo.get_article(a.id) is None
+    assert await repo.messages(a.id) == []
+    assert not (await graph.aget_state(thread(a.id))).values
+    # The settle's chat message landed before the delete; nothing came after it.
+    assert events[-1] == ("deleted", {})
+    assert [k for k, _ in events] == ["chat", "deleted"]

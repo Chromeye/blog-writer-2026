@@ -57,6 +57,8 @@ class Conflict(Exception):
 class _Run:
     id: UUID
     article: Article | None = None  # the row as last written or read by this run
+    # Set once the run ends normally (needs_input or completed): its last writes.
+    settle: "asyncio.Future[None] | None" = None
 
 
 def _config(article_id: UUID) -> dict:
@@ -130,6 +132,9 @@ class RunManager:
             _check_cancellable(article)
             if task is not None:
                 self._cancelling.add(article_id)
+                # If shutdown already cancelled the task (`task.cancelling()`), this
+                # second cancel could cut its bookkeeping short. Near-unreachable:
+                # uvicorn stops taking requests before the lifespan calls shutdown().
                 task.cancel()
                 await asyncio.wait({task})
                 article = await self._repo.get_article(article_id)
@@ -152,6 +157,8 @@ class RunManager:
                 raise KeyError(article_id)
             if task is not None:
                 self._deleting.add(article_id)
+                # As in cancel(): a task shutdown already cancelled could have its
+                # bookkeeping cut short here; near-unreachable once uvicorn is stopping.
                 task.cancel()
                 await asyncio.wait({task})
             await self._graph.checkpointer.adelete_thread(str(article_id))
@@ -237,6 +244,13 @@ class RunManager:
             log.exception("Could not record how the run for article %s ended", run.id)
 
     async def _on_task_cancelled(self, run: _Run) -> None:
+        if run.settle is not None:
+            # The run had already ended normally. Let its last writes finish so the
+            # row is whole, and write nothing else: a cancel then sees the settled
+            # row (and refuses a completed one), shutdown leaves it as it is, and a
+            # delete only goes ahead once these writes are done.
+            await asyncio.shield(run.settle)
+            return
         if run.id in self._deleting:
             return  # the row is about to go: write nothing
         if run.id in self._cancelling:
@@ -249,7 +263,9 @@ class RunManager:
         if run.article is None:
             return
         if self._slots.locked():
-            await self._write(run, {"status": "queued"})
+            # Always written (and published), even if the row already reads queued,
+            # so a watcher sees the run waiting for a slot.
+            run.article = await self._update(run.id, status="queued")
         async with self._slots:
             if run.article.status == "queued":
                 stage_status = status_for_stage(
@@ -334,6 +350,12 @@ class RunManager:
             fields.update(status="completed", completed_at=datetime.now(UTC))
         else:
             fields["status"] = "needs_input"
+        # Shielded: a cancel landing now must not leave a half-settled row (e.g.
+        # completed without the agent message). `_on_task_cancelled` waits for it.
+        run.settle = asyncio.ensure_future(self._settle_writes(run, fields, q))
+        await asyncio.shield(run.settle)
+
+    async def _settle_writes(self, run: _Run, fields: dict[str, Any], q: dict) -> None:
         await self._write(run, fields)
         await self._say(run.id, "agent", q["message"], options=q["options"])
 
