@@ -16,6 +16,7 @@ from blog_agent.runs.manager import (
     BadReply,
     Conflict,
     RunManager,
+    stage_after_reply,
 )
 from tests.fakes import (
     BlockingSearch,
@@ -205,6 +206,35 @@ async def test_invariant_failure_marks_failed(make_manager):
     assert not m.is_running(a.id)
 
 
+async def test_failure_clears_the_stale_progress_note(make_manager):
+    m, repo, _ = make_manager(script(query_select=[ValueError("boom")]))
+    a = await new_article(repo)
+    await repo.update_article(a.id, progress_note="Found 3 sources")
+    await m.start(a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.progress_note) == ("failed", "")
+
+
+async def test_unexpected_error_text_stays_out_of_the_row_and_chat(make_manager):
+    class OperationalError(Exception):
+        pass
+
+    secret = "db.secret.example"
+    m, repo, _ = make_manager(
+        script(query_select=[OperationalError(f"connection to {secret}:5432 failed")])
+    )
+    a = await new_article(repo)
+    await m.start(a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert a.status == "failed"
+    assert a.error == "Unexpected error (OperationalError). See the server log."
+    texts = [x.text for x in await repo.messages(a.id)]
+    assert not any(secret in t for t in texts + [a.error])
+    assert texts[-1].endswith(a.error)
+
+
 async def test_cancel_while_waiting_for_input(make_manager):
     m, repo, bus = make_manager(script())
     a = await new_article(repo)
@@ -229,8 +259,11 @@ async def test_cancel_failed_article(make_manager):
     a = await new_article(repo)
     await m.start(a.id)
     await finish(m, a.id)
+    assert (await repo.get_article(a.id)).failed_stage == 1
     out = await m.cancel(a.id)
-    assert out.status == "cancelled"
+    assert (out.status, out.error, out.failed_stage) == ("cancelled", None, None)
+    a = await repo.get_article(a.id)
+    assert (a.error, a.failed_stage) == (None, None)
     assert (await repo.messages(a.id))[-1].text == "Cancelled."
 
 
@@ -416,12 +449,18 @@ async def test_delete_running_article(make_manager, graph):
 
 async def test_delete_queued_article(make_manager):
     search = BlockingSearch([[good_hit()]])
-    m, repo, _ = make_manager(two_runs(), search=search, max_concurrent=1)
+    m, repo, bus = make_manager(two_runs(), search=search, max_concurrent=1)
     first, second = await new_article(repo), await new_article(repo, "Robots")
     await m.start(first.id)
     await entered(search)
-    await m.start(second.id)
-    await asyncio.wait_for(m.delete(second.id), TIMEOUT)
+    async with bus.subscribe(second.id) as q:
+        await m.start(second.id)
+        await until_status(q, "queued")  # really waiting for a slot
+        task = m._tasks[second.id]
+        await asyncio.wait_for(m.delete(second.id), TIMEOUT)
+        events = drain(q)
+    assert task.cancelled()
+    assert [k for k, _ in events] == ["deleted"]
     assert not m.is_running(second.id)
     assert await repo.get_article(second.id) is None
     search.release.set()
@@ -566,7 +605,8 @@ async def test_approve_then_finished(make_manager):
     m, repo, _ = make_manager(script())
     a = await at_plan_approval(m, repo)
     out = await approve(m, a.id)
-    assert (out.status, out.pending_interrupt) == ("researching", None)
+    # write_check can take minutes: the row says "writing" before any node finishes
+    assert (out.status, out.stage, out.pending_interrupt) == ("writing", 3, None)
     await finish(m, a.id)
     a = await repo.get_article(a.id)
     assert (a.status, a.stage, a.article_md) == ("completed", 6, "ARTICLE")
@@ -823,9 +863,12 @@ async def test_reply_with_removed_model_fails_cleanly(make_manager):
     await finish(m2, a.id)
     a = await repo.get_article(a.id)
     assert a.status == "failed" and "think-a" in a.error
-    assert (a.failed_stage, a.pending_interrupt) == (2, None)
+    # approving moved the row to stage 3 before the run failed
+    assert (a.failed_stage, a.pending_interrupt) == (3, None)
     last = (await repo.messages(a.id))[-1]
-    assert last.role == "system" and last.text.startswith("Failed at Approve plan: ")
+    assert last.role == "system" and last.text.startswith(
+        "Failed at Writing the article: "
+    )
     assert "think-a" in last.text
     assert not m2.is_running(a.id)
     # Retry fails the same way: no stuck run.
@@ -959,3 +1002,35 @@ async def test_recover_fails_live_rows(make_manager):
     assert (live.status, live.error) == ("failed", INTERRUPTED)
     assert (live.failed_stage, live.pending_interrupt) == (1, None)
     assert await repo.get_article(waiting.id) == before
+
+
+@pytest.mark.parametrize(
+    ("q", "option", "editing", "expected"),
+    [
+        ({"kind": "plan_approval", "stage": 2}, "approve", False, (3, "writing")),
+        ({"kind": "plan_approval", "stage": 2}, "approve", True, (3, "editing")),
+        ({"kind": "plan_approval", "stage": 2}, None, False, (1, "researching")),
+        ({"kind": "max_cycles", "stage": 1}, "write_anyway", False, (3, "writing")),
+        (
+            {"kind": "max_cycles", "stage": 1},
+            "one_more_round",
+            False,
+            (None, "researching"),
+        ),
+        ({"kind": "no_queries", "stage": 1}, "retry", False, (None, "researching")),
+        (
+            {"kind": "validator_empty", "stage": 5},
+            "finish",
+            False,
+            (None, "validating"),
+        ),
+        (
+            {"kind": "validator_empty", "stage": 5},
+            "retry_no_thinking",
+            True,
+            (None, "editing"),
+        ),
+    ],
+)
+def test_stage_after_reply(q, option, editing, expected):
+    assert stage_after_reply(q, option, editing=editing) == expected

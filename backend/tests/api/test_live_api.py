@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.conninfo import conninfo_to_dict
 
 from blog_agent.api.app import create_app
 from blog_agent.api.deps import AppDeps
@@ -35,6 +36,9 @@ async def _live_deps(database_url: str):
     """Like `open_app_deps`, but on the test database."""
     env = load_settings()
     models = load_models(env.models_file)
+    # Never truncate anything but a test database. (The URL itself is never printed.)
+    dbname = conninfo_to_dict(database_url).get("dbname") or ""
+    assert dbname.endswith("_test"), "TEST_DATABASE_URL must name a *_test database"
     async with open_pool(database_url) as pool:
         await migrate(pool)
         async with pool.connection() as conn:
@@ -49,7 +53,7 @@ async def _live_deps(database_url: str):
             build_graph(saver),
             repo,
             bus,
-            lambda params, choice: build_context(env, params, choice),
+            lambda params, choice: build_context(env, params, choice, models),
             models,
             env.max_concurrent_runs,
         )

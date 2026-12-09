@@ -26,6 +26,9 @@ async def test_settings_rejects_bad_values(make_client):
         ).status_code == 422
         bad = await c.put("/api/settings", json={**s, "thinking_model": "gone"})
         assert bad.status_code == 422 and "gone" in str(bad.json()["detail"])
+        (err,) = bad.json()["detail"]  # FastAPI's list shape, like other 422s
+        assert err["loc"] == ["body", "thinking_model"]
+        assert err["type"] == "value_error" and "gone" in err["msg"]
         assert (await c.put("/api/settings", json={**s, "extra": 1})).status_code == 422
 
 

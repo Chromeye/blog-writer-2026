@@ -160,6 +160,29 @@ async def test_ping(pool):
     await Repo(pool).ping()
 
 
+async def test_ping_uses_a_short_timeout():
+    seen = {}
+
+    class Conn:
+        async def execute(self, _sql):
+            return None
+
+    class Ctx:
+        async def __aenter__(self):
+            return Conn()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class FakePool:
+        def connection(self, **kw):
+            seen.update(kw)
+            return Ctx()
+
+    await Repo(FakePool()).ping()  # type: ignore[arg-type]
+    assert 0 < seen["timeout"] <= 5
+
+
 async def test_fail_interrupted(pool):
     repo = Repo(pool)
     live = ["queued", "researching", "writing", "validating", "editing"]

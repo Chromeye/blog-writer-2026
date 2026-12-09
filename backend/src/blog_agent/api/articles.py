@@ -4,12 +4,13 @@ import json
 import logging
 import re
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StringConstraints
 
-from blog_agent.api.deps import Deps
+from blog_agent.api.deps import Deps, unprocessable
 from blog_agent.db.models import (
     Article,
     ArticleSummary,
@@ -19,8 +20,8 @@ from blog_agent.db.models import (
 )
 from blog_agent.graph.hitl import HumanReply
 from blog_agent.llm.registry import ModelChoice, RegistryError
-from blog_agent.runs.manager import BadReply, Conflict
-from blog_agent.runs.settings import check_models, settings_from_data
+from blog_agent.runs.manager import MAX_REPLY_CHARS, BadReply, Conflict
+from blog_agent.runs.settings import ModelCheckError, check_models, settings_from_data
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class NewArticle(BaseModel):
 
 class Reply(BaseModel):
     option: str | None = None
-    text: str | None = None
+    text: Annotated[str | None, Field(max_length=MAX_REPLY_CHARS)] = None
     author: Annotated[str | None, Field(max_length=100)] = None
 
 
@@ -77,12 +78,14 @@ async def list_articles(
 @router.post("/articles", status_code=201)
 async def create_article(body: NewArticle, deps: Deps) -> Article:
     if body.company not in deps.tone.companies():
-        raise HTTPException(status_code=422, detail="Unknown company")
+        raise unprocessable(["body", "company"], "Unknown company")
     try:
         settings = settings_from_data(await deps.repo.load_settings_data(), deps.models)
         check_models(settings, deps.models)
-    except (ValueError, RegistryError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelCheckError as exc:
+        raise unprocessable(["settings", exc.field], str(exc)) from exc
+    except RegistryError as exc:
+        raise unprocessable(["settings"], str(exc)) from exc
     article = await deps.repo.create_article(
         body.topic,
         body.company,
@@ -115,7 +118,7 @@ async def reply(article_id: UUID, body: Reply, deps: Deps) -> Article:
     except KeyError:
         raise _not_found() from None
     except BadReply as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise unprocessable(["body"], str(exc)) from exc
     except Conflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -159,6 +162,18 @@ def _slug(title: str) -> str:
     return slug or "article"
 
 
+def _unicode_slug(title: str) -> str:
+    slug = re.sub(r"[\W_]+", "-", title.lower()).strip("-")[:80].strip("-")
+    return slug or "article"
+
+
+def _disposition(title: str) -> str:
+    """ASCII `filename` plus the RFC 5987 UTF-8 form, which keeps non-ASCII titles."""
+    ascii_name = f'filename="{_slug(title)}.md"'
+    utf8_name = quote(f"{_unicode_slug(title)}.md", safe="")
+    return f"attachment; {ascii_name}; filename*=UTF-8''{utf8_name}"
+
+
 def _q(value: object) -> str:
     return json.dumps(value, ensure_ascii=False)
 
@@ -192,5 +207,5 @@ async def export_markdown(article_id: UUID, deps: Deps) -> Response:
     return Response(
         content=body,
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{_slug(a.title)}.md"'},
+        headers={"Content-Disposition": _disposition(a.title)},
     )

@@ -16,12 +16,18 @@ from uuid import UUID
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
-from blog_agent.db.models import Article, ChatMessage
+from blog_agent.db.models import Article, ChatMessage, Status
 from blog_agent.db.repo import Repo
 from blog_agent.graph.context import RunContext, RunParams
-from blog_agent.graph.hitl import NO_REPLY, HumanReply, RunCancelled
-from blog_agent.llm.registry import ModelChoice, ModelEntry, call_cost
-from blog_agent.llm.types import Usage
+from blog_agent.graph.hitl import (
+    APPROVE,
+    NO_REPLY,
+    WRITE_ANYWAY,
+    HumanReply,
+    RunCancelled,
+)
+from blog_agent.llm.registry import ModelChoice, ModelEntry, RegistryError, call_cost
+from blog_agent.llm.types import LLMOutputError, Usage
 from blog_agent.runs.events import EventBus
 from blog_agent.runs.settings import run_params, settings_from_data
 from blog_agent.runs.stages import (
@@ -78,6 +84,25 @@ def _stage_fields(article: Article, stage: int) -> dict[str, Any]:
     return fields
 
 
+def stage_after_reply(
+    q: dict, option: str | None, *, editing: bool
+) -> tuple[int | None, Status]:
+    """The stage (None: unchanged) and status to show once a question is answered.
+
+    The graph only reports a stage when a node finishes, and `write_check` can take
+    minutes, so approving the plan has to move the row to "writing" right away.
+    """
+    kind = q.get("kind")
+    if kind == "plan_approval":
+        if option == APPROVE:
+            return 3, status_for_stage(3, editing=editing) or "writing"
+        return 1, "researching"  # feedback: the plan is regenerated
+    if kind == "max_cycles" and option == WRITE_ANYWAY:
+        return 3, status_for_stage(3, editing=editing) or "writing"
+    status = status_for_stage(stage_for_question(q), editing=editing)
+    return None, status or "researching"
+
+
 def _check_reply(
     q: dict, reply: HumanReply
 ) -> tuple[str | None, str | None, str | None]:
@@ -102,6 +127,17 @@ def _check_reply(
             raise BadReply(f"{picked['label']!r} needs text")
         label = picked["label"]
     return option, text, label
+
+
+# Errors the code raises on purpose, with messages written for people. Anything else
+# (a database or network error, say) can carry hosts and ports: it only goes to the log.
+_DOMAIN_ERRORS = (RegistryError, LLMOutputError, ValueError)
+
+
+def _user_error(exc: Exception) -> str:
+    if isinstance(exc, _DOMAIN_ERRORS):
+        return str(exc) or type(exc).__name__
+    return f"Unexpected error ({type(exc).__name__}). See the server log."
 
 
 def _check_cancellable(article: Article) -> None:
@@ -227,12 +263,12 @@ class RunManager:
                     edit_round=article.edit_round + 1, status="editing", stage=4
                 )
             else:
-                fields["status"] = (
-                    status_for_stage(
-                        stage_for_question(q), editing=article.edit_round > 0
-                    )
-                    or "researching"
+                stage, status = stage_after_reply(
+                    q, option, editing=article.edit_round > 0
                 )
+                fields["status"] = status
+                if stage is not None:
+                    fields["stage"] = stage
             article = await self._update(article_id, **fields)
             self._schedule(article_id, Command(resume=dict(reply)))
             return article
@@ -337,7 +373,7 @@ class RunManager:
             await self._record_end(run, self._mark_cancelled(article_id))
         except Exception as exc:
             log.exception("The run for article %s failed", article_id)
-            await self._record_end(run, self._fail(run, str(exc) or type(exc).__name__))
+            await self._record_end(run, self._fail(run, _user_error(exc)))
 
     async def _record_end(self, run: _Run, bookkeeping: Any) -> None:
         try:
@@ -483,13 +519,18 @@ class RunManager:
                 "failed_stage": stage,
                 "error": error,
                 "pending_interrupt": None,
+                "progress_note": "",
             },
         )
         await self._say(run.id, "system", f"Failed at {STAGES[stage - 1]}: {error}")
 
     async def _mark_cancelled(self, article_id: UUID) -> Article:
         article = await self._update(
-            article_id, status="cancelled", pending_interrupt=None
+            article_id,
+            status="cancelled",
+            pending_interrupt=None,
+            error=None,
+            failed_stage=None,
         )
         await self._say(article_id, "system", CANCELLED)
         return article

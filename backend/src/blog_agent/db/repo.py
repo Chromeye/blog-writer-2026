@@ -52,6 +52,9 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+PING_TIMEOUT = 2.0
+
+
 class Repo:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
@@ -200,7 +203,8 @@ class Repo:
             return cur.rowcount
 
     async def ping(self) -> None:
-        async with self._pool.connection() as conn:
+        # A short wait: the pool's default (30 s) would hang the health check.
+        async with self._pool.connection(timeout=PING_TIMEOUT) as conn:
             await conn.execute("SELECT 1")
 
     async def add_llm_call(

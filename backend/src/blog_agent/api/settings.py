@@ -1,10 +1,11 @@
 """GET/PUT/reset for the app settings."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
-from blog_agent.api.deps import Deps
+from blog_agent.api.deps import Deps, unprocessable
 from blog_agent.runs.settings import (
     AppSettings,
+    ModelCheckError,
     check_models,
     default_settings,
     settings_from_data,
@@ -22,8 +23,8 @@ async def get_settings(deps: Deps) -> AppSettings:
 async def put_settings(body: AppSettings, deps: Deps) -> AppSettings:
     try:
         check_models(body, deps.models)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelCheckError as exc:
+        raise unprocessable(["body", exc.field], str(exc)) from exc
     await deps.repo.save_settings_data(body.model_dump())
     return body
 

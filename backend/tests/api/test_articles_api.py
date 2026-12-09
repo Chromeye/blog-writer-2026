@@ -1,5 +1,6 @@
 import asyncio
 import json
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 import pytest
@@ -18,6 +19,13 @@ async def create(c, **kw):
 
 async def settle(deps, article_id):
     await asyncio.wait_for(deps.manager.wait(UUID(article_id)), TIMEOUT)
+
+
+def assert_value_error(detail):
+    """422s all have FastAPI's list shape."""
+    assert isinstance(detail, list) and len(detail) == 1
+    assert set(detail[0]) == {"loc", "msg", "type"}
+    assert detail[0]["type"] == "value_error" and isinstance(detail[0]["loc"], list)
 
 
 async def detail(c, aid):
@@ -56,7 +64,10 @@ async def test_create_runs_to_plan(make_client):
 async def test_create_validation(make_client):
     async with make_client() as (c, _deps):
         assert (await create(c, company="../secret")).status_code == 422
-        assert (await create(c, company="acme")).status_code == 422
+        unknown = await create(c, company="acme")
+        assert unknown.status_code == 422
+        assert_value_error(unknown.json()["detail"])
+        assert unknown.json()["detail"][0]["loc"] == ["body", "company"]
         assert (await create(c, topic="   ")).status_code == 422
         assert (await create(c, topic="x" * 501)).status_code == 422
         assert (await create(c, author="a" * 101)).status_code == 422
@@ -72,6 +83,8 @@ async def test_create_needs_enabled_models(make_client):
     ):
         r = await create(c)
         assert r.status_code == 422
+        assert_value_error(r.json()["detail"])
+        assert r.json()["detail"][0]["loc"] == ["settings"]
         assert (await c.get("/api/articles")).json()["items"] == []
 
 
@@ -81,7 +94,9 @@ async def test_full_flow_and_export(make_client):
         r = await c.get(f"/api/articles/{aid}/export.md")
         assert r.status_code == 200
         assert r.headers["content-type"] == "text/markdown; charset=utf-8"
-        assert r.headers["content-disposition"] == 'attachment; filename="ai-video.md"'
+        assert r.headers["content-disposition"] == (
+            "attachment; filename=\"ai-video.md\"; filename*=UTF-8''ai-video.md"
+        )
         assert r.text.startswith('---\ntitle: "AI video"\n')
         assert r.text.endswith("ARTICLE\n")
         assert '\nauthor: "Nick"\ncompany: "streameye"\n' in r.text
@@ -99,8 +114,23 @@ async def test_export_front_matter_is_json_encoded(make_client):
         assert json.loads(line.removeprefix("title: ")) == title
         assert "café" in line  # not \u-escaped
         disp = r.headers["content-disposition"]
-        assert disp == 'attachment; filename="he-said-hi-caf.md"'
+        assert disp == (
+            'attachment; filename="he-said-hi-caf.md"; '
+            "filename*=UTF-8''he-said-hi-caf%C3%A9.md"
+        )
         disp.encode("ascii")
+
+
+async def test_export_filename_keeps_non_ascii_titles(make_client):
+    async with make_client(script()) as (c, deps):
+        aid = await completed(c, deps, topic='日本語\r\n"x" テスト')
+        disp = (await c.get(f"/api/articles/{aid}/export.md")).headers[
+            "content-disposition"
+        ]
+    assert disp.startswith("attachment; filename=\"x.md\"; filename*=UTF-8''")
+    utf8 = disp.split("filename*=UTF-8''")[1]
+    assert unquote(utf8) == "日本語-x-テスト.md"
+    assert not any(ch in disp for ch in "\r\n") and disp.count('"') == 2
 
 
 async def test_reply_rejects_bad_payloads(make_client):
@@ -110,11 +140,16 @@ async def test_reply_rejects_bad_payloads(make_client):
         for body in ({"option": "nope"}, {}):
             r = await c.post(f"/api/articles/{aid}/reply", json=body)
             assert r.status_code == 422
-            assert isinstance(r.json()["detail"], str)
+            assert_value_error(r.json()["detail"])
             assert len((await detail(c, aid))["messages"]) == n
         assert (
             await c.post(f"/api/articles/{aid}/reply", json={"author": "a" * 101})
         ).status_code == 422
+        big = await c.post(f"/api/articles/{aid}/reply", json={"text": "x" * 10_001})
+        assert big.status_code == 422  # rejected by the schema, before the manager
+        assert (await detail(c, aid))["article"]["status"] == "needs_input"
+        schema = (await c.get("/openapi.json")).json()["components"]["schemas"]
+        assert schema["Reply"]["properties"]["text"]["anyOf"][0]["maxLength"] == 10_000
         r = await c.post(f"/api/articles/{aid}/reply", json={"option": "approve"})
         assert r.status_code == 202
         await settle(deps, aid)
