@@ -5,15 +5,43 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from blog_agent.api.deps import Deps
 
 router = APIRouter()
 
-_MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+class ModelInfo(BaseModel):
+    id: str
+    label: str
+    local: bool
+    use_for: list[str]
 
 
-@router.get("/models")
+class UsageModelRow(BaseModel):
+    model_id: str
+    label: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+class UsageReport(BaseModel):
+    month: str
+    total_cost_usd: float
+    models: list[UsageModelRow]
+
+
+class Health(BaseModel):
+    status: str
+
+
+_MONTH = re.compile(r"([0-9]{4})-([0-9]{2})")
+
+
+@router.get("/models", response_model=list[ModelInfo])
 async def list_models(deps: Deps) -> list[dict]:
     return [
         {"id": m.id, "label": m.label, "local": m.local, "use_for": list(m.use_for)}
@@ -21,19 +49,19 @@ async def list_models(deps: Deps) -> list[dict]:
     ]
 
 
-@router.get("/companies")
+@router.get("/companies", response_model=list[str])
 async def list_companies(deps: Deps) -> list[str]:
     return deps.tone.companies()
 
 
-@router.get("/usage")
+@router.get("/usage", response_model=UsageReport)
 async def usage(deps: Deps, month: str | None = None) -> dict:
     if month is None:
         now = datetime.now(UTC)
         year, mon = now.year, now.month
     else:
-        m = _MONTH.match(month)
-        if m is None:
+        m = _MONTH.fullmatch(month)
+        if m is None or not (2000 <= int(m[1]) <= 2999 and 1 <= int(m[2]) <= 12):
             raise HTTPException(status_code=422, detail="month must be YYYY-MM")
         year, mon = int(m[1]), int(m[2])
     rows = await deps.repo.usage_for_month(year, mon)
@@ -56,10 +84,10 @@ async def usage(deps: Deps, month: str | None = None) -> dict:
     }
 
 
-@router.get("/health", response_model=None)
-async def health(deps: Deps) -> dict | JSONResponse:
+@router.get("/health", response_model=Health, responses={503: {"model": Health}})
+async def health(deps: Deps) -> Health | JSONResponse:
     try:
         await deps.repo.ping()
     except Exception:  # noqa: BLE001 - any failure means the database is unreachable
         return JSONResponse({"status": "db_unreachable"}, status_code=503)
-    return {"status": "ok"}
+    return Health(status="ok")

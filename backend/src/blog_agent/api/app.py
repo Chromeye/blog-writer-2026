@@ -15,8 +15,6 @@ from blog_agent.config import load_env_file
 def create_app(
     open_deps: Callable[[], AbstractAsyncContextManager[AppDeps]] = open_app_deps,
 ) -> FastAPI:
-    load_env_file()
-
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with open_deps() as deps:
@@ -36,4 +34,16 @@ def create_app(
     return app
 
 
-app = create_app()
+_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> FastAPI:
+    """Lazy `app` for `uvicorn blog_agent.api.app:app`: importing the module has no
+    side effects; the first access loads `.env` and builds the app."""
+    global _app
+    if name != "app":
+        raise AttributeError(name)
+    if _app is None:
+        load_env_file()
+        _app = create_app()
+    return _app

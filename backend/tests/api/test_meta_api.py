@@ -39,11 +39,56 @@ def _cors_origins(app):
 
 
 @pytest.mark.parametrize(
-    ("env", "expected"), [("prod", []), ("dev", [["http://localhost:3000"]])]
+    ("env", "expected"),
+    [
+        ("prod", []),
+        ("dev", [["http://localhost:3000"]]),
+        (None, [["http://localhost:3000"]]),
+    ],
 )
 def test_cors_only_in_dev(monkeypatch, env, expected):
-    monkeypatch.setenv("APP_ENV", env)
+    if env is None:
+        monkeypatch.delenv("APP_ENV", raising=False)
+    else:
+        monkeypatch.setenv("APP_ENV", env)
     assert _cors_origins(create_app()) == expected
+
+
+def test_import_and_create_app_leave_env_alone(monkeypatch):
+    import importlib
+
+    from blog_agent.api import app as app_module
+
+    def boom(*a, **k):
+        raise AssertionError("load_env_file called")
+
+    monkeypatch.setattr(app_module, "load_env_file", boom)
+    monkeypatch.setattr(app_module, "_app", None)
+    importlib.reload(app_module)  # reload re-imports load_env_file from config
+    monkeypatch.setattr(app_module, "load_env_file", boom)
+    app_module.create_app()
+    with pytest.raises(AttributeError):
+        app_module.nope  # noqa: B018
+    with pytest.raises(AssertionError):
+        app_module.app  # noqa: B018
+
+
+def test_lazy_app_loads_env_once(monkeypatch):
+    from blog_agent.api import app as app_module
+
+    calls = []
+    monkeypatch.setattr(app_module, "load_env_file", lambda: calls.append(1))
+    monkeypatch.setattr(app_module, "_app", None)
+    first = app_module.app
+    assert app_module.app is first and calls == [1]
+
+
+@pytest.mark.parametrize(
+    "month", ["2026-12\n", "0000-01", "1999-12", "2026-00", "2026-1"]
+)
+async def test_usage_rejects_bad_month(make_client, month):
+    async with make_client() as (c, _deps):
+        assert (await c.get("/api/usage", params={"month": month})).status_code == 422
 
 
 async def test_open_app_deps_wires_real_services(monkeypatch, tmp_path, tone_dir, pool):
