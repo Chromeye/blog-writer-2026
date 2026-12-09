@@ -2,6 +2,7 @@ import os
 
 import psycopg
 import pytest
+import pytest_asyncio
 from dotenv import dotenv_values
 from psycopg.conninfo import conninfo_to_dict
 
@@ -51,3 +52,18 @@ def pytest_collection_modifyitems(config, items):
     skip = pytest.mark.skip(reason=reason)
     for item in pg_items:
         item.add_marker(skip)
+
+
+@pytest_asyncio.fixture
+async def pool():
+    """A migrated, emptied pool on the test database (use with the `pg` mark)."""
+    from blog_agent.db.migrate import migrate
+    from blog_agent.persistence import open_pool
+
+    async with open_pool(os.environ[_KEY]) as p:
+        await migrate(p)
+        async with p.connection() as conn:
+            await conn.execute(
+                "TRUNCATE articles, chat_messages, settings, llm_calls RESTART IDENTITY CASCADE"
+            )
+        yield p
