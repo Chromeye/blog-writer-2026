@@ -45,9 +45,7 @@ def check_models(s: AppSettings, models: dict[str, ModelEntry]) -> None:
             raise ValueError(f"{name} {model_id} is not an enabled {slot} model")
 
 
-def settings_from_data(
-    data: dict | None, models: dict[str, ModelEntry]
-) -> AppSettings:
+def settings_from_data(data: dict | None, models: dict[str, ModelEntry]) -> AppSettings:
     defaults = default_settings(models)
     if not data:
         return defaults

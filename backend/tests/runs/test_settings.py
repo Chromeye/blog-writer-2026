@@ -13,14 +13,32 @@ from tests.fakes import ep
 
 def test_numeric_defaults_match_run_params():
     s, p = AppSettings(thinking_model="a", fast_model="b"), RunParams()
-    assert (s.word_target, s.doc_relevance_cutoff, s.max_cycles, s.max_feedback_cycles,
-            s.max_results, s.max_doc_chars) == (p.word_target, p.doc_relevance_cutoff,
-            p.max_cycles, p.max_feedback_cycles, p.max_results, p.max_doc_chars)
+    assert (
+        s.word_target,
+        s.doc_relevance_cutoff,
+        s.max_cycles,
+        s.max_feedback_cycles,
+        s.max_results,
+        s.max_doc_chars,
+    ) == (
+        p.word_target,
+        p.doc_relevance_cutoff,
+        p.max_cycles,
+        p.max_feedback_cycles,
+        p.max_results,
+        p.max_doc_chars,
+    )
 
 
 def test_run_params_carries_settings():
-    p = run_params(AppSettings(thinking_model="a", fast_model="b", word_target=1500, max_cycles=2))
-    assert (p.word_target, p.max_cycles, p.instructions) == (1500, 2, RunParams().instructions)
+    p = run_params(
+        AppSettings(thinking_model="a", fast_model="b", word_target=1500, max_cycles=2)
+    )
+    assert (p.word_target, p.max_cycles, p.instructions) == (
+        1500,
+        2,
+        RunParams().instructions,
+    )
 
 
 def test_check_models_rejects_unknown_and_wrong_slot():
@@ -35,6 +53,10 @@ def test_check_models_rejects_unknown_and_wrong_slot():
 def test_settings_from_data_falls_back():
     models = {"t": ep("t", local=True)}
     assert settings_from_data(None, models) == default_settings(models)
-    assert settings_from_data({"word_target": "lots"}, models) == default_settings(models)
-    s = settings_from_data({"thinking_model": "gone", "fast_model": "t", "word_target": 1500}, models)
+    assert settings_from_data({"word_target": "lots"}, models) == default_settings(
+        models
+    )
+    s = settings_from_data(
+        {"thinking_model": "gone", "fast_model": "t", "word_target": 1500}, models
+    )
     assert (s.thinking_model, s.word_target) == ("t", 1500)

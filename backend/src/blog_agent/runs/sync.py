@@ -7,7 +7,7 @@ from blog_agent.db.models import Status
 
 _WORD = re.compile(r"[^\W_][\w'’-]*")
 _MARKER = re.compile(r"\[\d+\]")
-_SOURCES = re.compile(r"^## Sources\s*$", re.MULTILINE)
+_SOURCES = re.compile(r"^## Sources\s*$", re.MULTILINE | re.IGNORECASE)
 _H1 = re.compile(r"^# (.+?)\s*$", re.MULTILINE)
 
 
@@ -18,7 +18,7 @@ def word_count(md: str) -> int:
 
 def article_title(md: str) -> str | None:
     m = _H1.search(md)
-    return m.group(1).strip() if m else None
+    return (m.group(1).strip() or None) if m else None
 
 
 def status_for_stage(stage: int, *, editing: bool) -> Status | None:
@@ -35,12 +35,13 @@ def fields_from_update(update: Any) -> dict[str, Any]:
     if not isinstance(update, dict):
         return {}
     out: dict[str, Any] = {}
-    if update.get("user_topic"):
+    if "user_topic" in update:
         out["topic"] = update["user_topic"]
-        out["title"] = update["user_topic"]
+        if update["user_topic"]:
+            out["title"] = update["user_topic"]
     if "article_plan" in update:
         out["plan_md"] = update["article_plan"]
-    if update.get("final_article"):
+    if "final_article" in update:
         article = update["final_article"]
         out["article_md"] = article
         out["word_count"] = word_count(article)
