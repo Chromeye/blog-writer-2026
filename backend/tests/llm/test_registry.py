@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
+from blog_agent.llm import registry
 from blog_agent.llm.registry import (
     ModelChoice,
     RegistryError,
@@ -10,6 +12,7 @@ from blog_agent.llm.registry import (
     load_models,
     resolve,
 )
+from blog_agent.llm.types import Role
 from tests.fakes import ep
 
 LOCAL = {
@@ -49,8 +52,8 @@ def test_defaults_match_guide(tmp_path):
     assert e.use_for == ["thinking", "fast"]
     assert (e.effort_thinking, e.effort_fast) == ("medium", "low")
     assert (e.max_tokens_thinking, e.max_tokens_fast, e.timeout_s) == (
-        20000,
-        4000,
+        30000,
+        10000,
         1800,
     )
     assert e.temperature_thinking is None and e.temperature_fast is None
@@ -185,8 +188,24 @@ def test_default_choice_missing_slot():
 def test_resolve_roles():
     eps = {"big": ep("big"), "small": ep("small")}
     ch = ModelChoice(thinking_model="big", fast_model="small")
-    assert resolve("writer", ch, eps) == (eps["big"], True)
+    assert resolve("analyser", ch, eps) == (eps["big"], True)
+    assert resolve("validator", ch, eps) == (eps["big"], True)
     assert resolve("router", ch, eps) == (eps["small"], False)
+
+
+def test_resolve_writer_uses_thinking_model_without_thinking():
+    # Local Qwen spent the whole thinking budget before writing a word (2026-12-09).
+    eps = {"big": ep("big"), "small": ep("small")}
+    ch = ModelChoice(thinking_model="big", fast_model="small")
+    assert resolve("writer", ch, eps) == (eps["big"], False)
+
+
+def test_every_role_has_a_slot_and_thinking_default():
+    eps = {"big": ep("big"), "small": ep("small")}
+    ch = ModelChoice(thinking_model="big", fast_model="small")
+    for role in get_args(Role):
+        resolve(role, ch, eps)  # raises KeyError for an unlisted role
+    assert set(registry._ROLES) == set(get_args(Role))
 
 
 def test_resolve_unknown_model():

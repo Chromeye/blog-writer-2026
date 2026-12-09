@@ -34,8 +34,8 @@ class ModelEntry(BaseModel):
     thinking_control: ThinkingControl = "none"
     effort_thinking: Effort = "medium"
     effort_fast: Effort = "low"
-    max_tokens_thinking: int = 20000
-    max_tokens_fast: int = 4000
+    max_tokens_thinking: int = 30000
+    max_tokens_fast: int = 10000
     timeout_s: float = 1800
     temperature_thinking: float | None = None
     temperature_fast: float | None = None
@@ -149,14 +149,25 @@ def default_choice(models: dict[str, ModelEntry]) -> ModelChoice:
     return ModelChoice(thinking_model=pick("thinking"), fast_model=pick("fast"))
 
 
-_THINKING_ROLES = {"analyser", "writer", "validator"}
+# Per role: which Settings slot supplies the model, and whether it thinks by default.
+# The writer runs on the thinking model without thinking: the local model spent its
+# whole thinking budget before writing any of the article (2026-12-09).
+_ROLES: dict[Role, tuple[Literal["thinking", "fast"], bool]] = {
+    "query_gen": ("fast", False),
+    "query_select": ("fast", False),
+    "router": ("fast", False),
+    "analyser": ("thinking", True),
+    "writer": ("thinking", False),
+    "validator": ("thinking", True),
+}
 
 
 def resolve(
     role: Role, choice: ModelChoice, models: dict[str, ModelEntry]
 ) -> tuple[ModelEntry, bool]:
-    thinking = role in _THINKING_ROLES
-    model_id = choice.thinking_model if thinking else choice.fast_model
+    """The model for a role, and whether it thinks by default."""
+    slot, thinking = _ROLES[role]
+    model_id = choice.thinking_model if slot == "thinking" else choice.fast_model
     entry = models.get(model_id)
     if entry is None:
         raise RegistryError(f"unknown model: {model_id}")

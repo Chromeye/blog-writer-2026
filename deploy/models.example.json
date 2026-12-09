@@ -9,8 +9,8 @@
       "api_key_env": "LOCAL_LLM_KEY",
       "local": true,
       "thinking_control": "chat_template_kwargs",
-      "max_tokens_thinking": 20000,
-      "max_tokens_fast": 4000,
+      "max_tokens_thinking": 30000,
+      "max_tokens_fast": 10000,
       "timeout_s": 1800
     },
     {

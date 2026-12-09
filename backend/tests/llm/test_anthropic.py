@@ -169,7 +169,7 @@ async def test_system_split_and_no_sampling_params():
     assert body["system"] == "be brief"
     assert body["messages"] == [{"role": "user", "content": "hi"}]
     assert not {"temperature", "top_p", "top_k"} & body.keys()
-    assert body["max_tokens"] == 20000
+    assert body["max_tokens"] == 30000
     assert body["model"] == "claude-opus-5-5"
     assert body["stream"] is True
     assert body["thinking"] == {"type": "adaptive"}
@@ -179,7 +179,7 @@ async def test_system_split_and_no_sampling_params():
 async def test_fast_mode_uses_fast_limits():
     a, m = adapter(sse_message("ok", "end_turn"), effort_fast="low")
     await a.generate(MSGS, schema=None, thinking=False)
-    assert m.sent["max_tokens"] == 4000
+    assert m.sent["max_tokens"] == 10000
     assert m.sent["output_config"] == {"effort": "low"}
 
 

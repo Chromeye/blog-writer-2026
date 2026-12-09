@@ -35,7 +35,7 @@ def client(fa: FakeAdapter) -> LLMClient:
 
 async def test_good_result_passes_through():
     fa = FakeAdapter([LLMResult("text", None, "complete")])
-    r = await client(fa).call("writer", MSGS)
+    r = await client(fa).call("analyser", MSGS)
     assert r.text == "text"
     assert fa.thinking_flags == [True]
 

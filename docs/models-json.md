@@ -1,6 +1,6 @@
 # `models.json`: field guide
 
-`models.json` lists the models the Blog Agent can use. Settings shows them in two dropdowns: **thinking model** (analyser, writer, validator) and **fast model** (query generation, query selection, reply routing).
+`models.json` lists the models the Blog Agent can use. Settings shows them in two dropdowns: **thinking model** (analyser, writer, validator; the writer runs with thinking off) and **fast model** (query generation, query selection, reply routing).
 
 - Location: the path in `MODELS_FILE` (`.env`). The file itself is git-ignored; `deploy/models.example.json` is the committed template.
 - Read once at startup. To add, change or remove a model, edit the file and restart (or rebuild) the app. Models can't be added at runtime.
@@ -38,8 +38,8 @@ The order matters: when nothing is chosen in Settings, each dropdown defaults to
 | `thinking_control` | string | no | `none` | `chat_template_kwargs`, `reasoning_effort`, `anthropic_effort`, `none` | How "thinking on / off" is sent. See the table below. |
 | `effort_thinking` | string | no | `medium` | `low`, `medium`, `high`, `xhigh`, `max` | Effort used when thinking is on. Only for `reasoning_effort` and `anthropic_effort`. Claude accepts all five; OpenAI models usually accept `low`, `medium`, `high` (check the model). |
 | `effort_fast` | string | no | `low` | same as above | Effort used when thinking is off. |
-| `max_tokens_thinking` | integer | no | `20000` | positive integer | Output limit when thinking is on (thinking counts against it on local models). |
-| `max_tokens_fast` | integer | no | `4000` | positive integer | Output limit when thinking is off. |
+| `max_tokens_thinking` | integer | no | `30000` | positive integer | Output limit when thinking is on (thinking counts against it on local models). |
+| `max_tokens_fast` | integer | no | `10000` | positive integer | Output limit when thinking is off. |
 | `timeout_s` | number | no | `1800` | seconds | One call's time limit. Local long-form writing can take many minutes. |
 | `temperature_thinking` | number | no | server default | usually `0`–`2` | `openai_compatible` only. Ignored for Claude (current Claude models reject it). |
 | `temperature_fast` | number | no | server default | usually `0`–`2` | As above. |
@@ -79,8 +79,8 @@ For Ollama and LM Studio, which value works depends on the server version and th
       "api_key_env": "LOCAL_LLM_KEY",
       "local": true,
       "thinking_control": "chat_template_kwargs",
-      "max_tokens_thinking": 20000,
-      "max_tokens_fast": 4000,
+      "max_tokens_thinking": 30000,
+      "max_tokens_fast": 10000,
       "timeout_s": 1800
     },
     {

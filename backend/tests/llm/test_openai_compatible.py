@@ -92,7 +92,7 @@ async def test_plain_call_sends_thinking_flag_and_maps_stop(llm_mock):
     assert (r.text, r.stop, r.parsed) == ("hello", "complete", None)
     body = json.loads(llm_mock.last.content)
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
-    assert body["max_tokens"] == 4000
+    assert body["max_tokens"] == 10000
     assert "max_completion_tokens" not in body
     assert body["messages"] == MSGS
 
@@ -104,7 +104,7 @@ async def test_thinking_uses_thinking_budget_and_temperature(llm_mock):
     )
     await a.generate(MSGS, schema=None, thinking=True)
     body = json.loads(llm_mock.last.content)
-    assert body["max_tokens"] == 20000
+    assert body["max_tokens"] == 30000
     assert body["temperature"] == 0.6
     assert body["chat_template_kwargs"] == {"enable_thinking": True}
 
@@ -167,7 +167,7 @@ async def test_structured_parse(llm_mock):
     assert r.text == '{"verdict":"write","questions":[]}'
     body = json.loads(llm_mock.last.content)
     assert body["response_format"]["type"] == "json_schema"
-    assert body["max_tokens"] == 4000
+    assert body["max_tokens"] == 10000
 
 
 async def test_structured_parse_failure_returns_none(llm_mock):
