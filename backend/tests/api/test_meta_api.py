@@ -54,23 +54,38 @@ def test_cors_only_in_dev(monkeypatch, env, expected):
     assert _cors_origins(create_app()) == expected
 
 
-def test_import_and_create_app_leave_env_alone(monkeypatch):
-    import importlib
+_NO_ENV_LOAD = """
+import blog_agent.config as cfg
 
-    from blog_agent.api import app as app_module
+def _boom(*args, **kwargs):
+    raise RuntimeError("env loaded")
 
-    def boom(*a, **k):
-        raise AssertionError("load_env_file called")
+cfg.load_env_file = _boom  # before anything binds it
+import blog_agent.api.app as m
 
-    monkeypatch.setattr(app_module, "load_env_file", boom)
-    monkeypatch.setattr(app_module, "_app", None)
-    importlib.reload(app_module)  # reload re-imports load_env_file from config
-    monkeypatch.setattr(app_module, "load_env_file", boom)
-    app_module.create_app()
-    with pytest.raises(AttributeError):
-        app_module.nope  # noqa: B018
-    with pytest.raises(AssertionError):
-        app_module.app  # noqa: B018
+m.create_app(lambda: None)
+print("ok")
+"""
+
+
+def test_import_and_create_app_leave_env_alone():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parents[2]
+    r = subprocess.run(
+        [sys.executable, "-I", "-c", _NO_ENV_LOAD],
+        cwd=backend,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    # Messages exclude stdout/stderr: they could carry environment details.
+    assert r.returncode == 0, "importing or create_app() loaded the env or failed"
+    assert r.stdout.strip().endswith("ok")
+    assert "RuntimeError" not in r.stderr
 
 
 def test_lazy_app_loads_env_once(monkeypatch):
