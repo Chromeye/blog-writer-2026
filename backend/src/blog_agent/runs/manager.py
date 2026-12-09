@@ -14,12 +14,12 @@ from typing import Any
 from uuid import UUID
 
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import StateSnapshot
+from langgraph.types import Command, StateSnapshot
 
 from blog_agent.db.models import Article, ChatMessage
 from blog_agent.db.repo import Repo
 from blog_agent.graph.context import RunContext, RunParams
-from blog_agent.graph.hitl import RunCancelled
+from blog_agent.graph.hitl import NO_REPLY, HumanReply, RunCancelled
 from blog_agent.llm.registry import ModelChoice, ModelEntry, call_cost
 from blog_agent.llm.types import Usage
 from blog_agent.runs.events import EventBus
@@ -47,10 +47,15 @@ ContextFactory = Callable[[RunParams, ModelChoice], RunContext]
 NO_RESULT = "The run ended without a result"
 INTERRUPTED = "Interrupted by a server restart"
 CANCELLED = "Cancelled."
+MAX_REPLY_CHARS = 10_000
 
 
 class Conflict(Exception):
     """The request doesn't fit the article's state (the API turns it into 409)."""
+
+
+class BadReply(ValueError):
+    """The payload doesn't fit the pending question (the API turns it into 422)."""
 
 
 @dataclass
@@ -71,6 +76,32 @@ def _stage_fields(article: Article, stage: int) -> dict[str, Any]:
     if status is not None:
         fields["status"] = status
     return fields
+
+
+def _check_reply(
+    q: dict, reply: HumanReply
+) -> tuple[str | None, str | None, str | None]:
+    """Validate a reply against the pending question: (option, text, option's label).
+
+    `text` is stripped, None when empty. Raises BadReply.
+    """
+    option = reply.get("option") or None
+    raw = reply.get("text") or ""
+    if len(raw) > MAX_REPLY_CHARS:
+        raise BadReply(f"The reply is over {MAX_REPLY_CHARS} characters")
+    text = raw.strip() or None
+    if option is None and text is None:
+        raise BadReply("The reply has no option and no text")
+    label = None
+    if option is not None:
+        offered = {o["id"]: o for o in q.get("options") or []}
+        picked = offered.get(option)
+        if picked is None:
+            raise BadReply(f"{option!r} is not an option here")
+        if picked.get("needs_text") and text is None:
+            raise BadReply(f"{picked['label']!r} needs text")
+        label = picked["label"]
+    return option, text, label
 
 
 def _check_cancellable(article: Article) -> None:
@@ -166,6 +197,77 @@ class RunManager:
             self._bus.publish(article_id, "deleted", {})
         finally:
             self._release(article_id, task)
+
+    async def reply(self, article_id: UUID, reply: HumanReply) -> Article:
+        """Answer the pending question and resume the run.
+
+        On a completed article this starts an edit pass (stage 6 feedback).
+        """
+        self._reserve(article_id)
+        try:
+            if self.is_running(article_id):
+                raise Conflict("The article is already running")
+            article = await self._repo.get_article(article_id)
+            if article is None:
+                raise KeyError(article_id)
+            q = article.pending_interrupt
+            if q is None or article.status not in ("needs_input", "completed"):
+                raise Conflict("The article is not waiting for a reply")
+            option, text, label = _check_reply(q, reply)
+            await self._say(
+                article_id,
+                "user",
+                text or label or "",
+                author=reply.get("author"),
+                chosen_option=option,
+            )
+            fields: dict[str, Any] = {"pending_interrupt": None}
+            if article.status == "completed":
+                fields.update(
+                    edit_round=article.edit_round + 1, status="editing", stage=4
+                )
+            else:
+                fields["status"] = (
+                    status_for_stage(
+                        stage_for_question(q), editing=article.edit_round > 0
+                    )
+                    or "researching"
+                )
+            article = await self._update(article_id, **fields)
+            self._schedule(article_id, Command(resume=dict(reply)))
+            return article
+        finally:
+            self._busy.discard(article_id)
+
+    async def retry(self, article_id: UUID) -> Article:
+        """Carry a failed run on from its last checkpoint (or start it, if none)."""
+        self._reserve(article_id)
+        try:
+            if self.is_running(article_id):
+                raise Conflict("The article is already running")
+            article = await self._repo.get_article(article_id)
+            if article is None:
+                raise KeyError(article_id)
+            if article.status != "failed":
+                raise Conflict("Only a failed article can be retried")
+            snap = await self._graph.aget_state(_config(article_id))
+            graph_input: Any
+            if not snap.values and not snap.next:
+                # Never ran (e.g. queued when the server stopped): start from the topic.
+                graph_input = {"user_topic": article.topic, "company": article.company}
+            else:
+                graph_input = Command(resume=NO_REPLY)
+            article = await self._update(
+                article_id, status="queued", error=None, failed_stage=None
+            )
+            self._schedule(article_id, graph_input)
+            return article
+        finally:
+            self._busy.discard(article_id)
+
+    async def recover(self) -> int:
+        """At startup: no run is live, so fail the rows that say otherwise."""
+        return await self._repo.fail_interrupted()
 
     def is_running(self, article_id: UUID) -> bool:
         task = self._tasks.get(article_id)

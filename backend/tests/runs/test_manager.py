@@ -1,17 +1,33 @@
 import asyncio
 from datetime import UTC, datetime
+from typing import TypedDict
+from uuid import uuid4
 
 import pytest
-from langgraph.types import Command
+from langgraph.graph import END, START, StateGraph
 
+from blog_agent.db.models import Article
+from blog_agent.db.repo import Repo
 from blog_agent.llm.registry import ModelChoice
-from blog_agent.runs.manager import Conflict
+from blog_agent.runs.events import EventBus
+from blog_agent.runs.manager import (
+    INTERRUPTED,
+    NO_RESULT,
+    BadReply,
+    Conflict,
+    RunManager,
+)
 from tests.fakes import (
     BlockingSearch,
+    FakeLLM,
+    FakeSearch,
+    FlakySearch,
     UsageLLM,
     ep,
     gen,
     good_hit,
+    make_ctx,
+    ok,
     plan,
     script,
     sel,
@@ -99,9 +115,35 @@ async def at_plan_approval(m, repo):
     return a
 
 
-def approve(m, article_id):
-    """Resume past plan approval (Task 7 adds `reply`; this is its scheduling step)."""
-    m._schedule(article_id, Command(resume={"option": "approve"}))
+APPROVE = {"option": "approve", "author": "Nick"}
+
+
+async def approve(m, article_id):
+    """Approve the plan; returns the row as `reply` left it (the run is scheduled)."""
+    return await asyncio.wait_for(m.reply(article_id, dict(APPROVE)), TIMEOUT)
+
+
+async def completed_article(m, repo):
+    a = await at_plan_approval(m, repo)
+    await approve(m, a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert a.status == "completed"
+    return a
+
+
+async def at_no_queries(m, repo):
+    """An article waiting at the `no_queries` question (offers Cancel)."""
+    a = await new_article(repo)
+    await m.start(a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "no_queries")
+    return a
+
+
+def no_queries_script(**extra: list) -> dict:
+    return script(query_gen=[gen()] * 3, **extra)
 
 
 async def test_start_runs_to_plan_approval(make_manager):
@@ -434,7 +476,7 @@ async def test_cancel_while_settling_into_completed_is_refused(make_manager):
     gate, reached = hold(
         repo, "update_article", lambda args, kw: kw.get("status") == "completed"
     )
-    approve(m, a.id)
+    await approve(m, a.id)
     run_task = m._tasks[a.id]
     await asyncio.wait_for(reached.wait(), TIMEOUT)
     # The row still reads "validating", completed_at unset: cancel's check passes.
@@ -458,7 +500,7 @@ async def test_shutdown_while_settling_keeps_the_completed_article(make_manager)
     a = await at_plan_approval(m, repo)
     # Hold the agent message: the row is already written as completed.
     gate, reached = hold(repo, "add_message", lambda args, kw: args[1] == "agent")
-    approve(m, a.id)
+    await approve(m, a.id)
     run_task = m._tasks[a.id]
     await asyncio.wait_for(reached.wait(), TIMEOUT)
     stopping = asyncio.create_task(m.shutdown())
@@ -515,3 +557,405 @@ async def test_delete_while_settling_leaves_nothing(make_manager, graph):
     # The settle's chat message landed before the delete; nothing came after it.
     assert events[-1] == ("deleted", {})
     assert [k for k, _ in events] == ["chat", "deleted"]
+
+
+# --- the end of a run: finished, no result, Cancel picked at a gate -----------------
+
+
+async def test_approve_then_finished(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await at_plan_approval(m, repo)
+    out = await approve(m, a.id)
+    assert (out.status, out.pending_interrupt) == ("researching", None)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.stage, a.article_md) == ("completed", 6, "ARTICLE")
+    assert a.completed_at is not None and a.pending_interrupt["kind"] == "finished"
+    assert (a.edit_round, a.error, a.failed_stage) == (0, None, None)
+    msgs = await repo.messages(a.id)
+    user = [x for x in msgs if x.role == "user"]
+    assert len(user) == 1
+    assert (user[0].text, user[0].author, user[0].chosen_option) == (
+        "Approve plan",
+        "Nick",
+        "approve",
+    )
+    assert msgs[-1].role == "agent" and msgs[-1].text == a.pending_interrupt["message"]
+    assert not m.is_running(a.id)
+
+
+async def test_run_without_a_result_fails(pool, graph):
+    """A graph that ends with no question pending: "The run ended without a result"."""
+
+    class S(TypedDict, total=False):
+        user_topic: str
+        company: str
+
+    builder = StateGraph(S)
+    builder.add_node("noop", lambda state: {"company": state.get("company", "")})
+    builder.add_edge(START, "noop")
+    builder.add_edge("noop", END)
+    tiny = builder.compile(checkpointer=graph.checkpointer)
+    repo = Repo(pool)
+    models = {"think-a": ep("think-a"), "fast-a": ep("fast-a")}
+    m = RunManager(
+        tiny, repo, EventBus(), lambda params, _: make_ctx(params=params), models, 2
+    )
+    a = await new_article(repo)
+    try:
+        await m.start(a.id)
+        await finish(m, a.id)
+    finally:
+        await m.shutdown()
+    a = await repo.get_article(a.id)
+    assert (a.status, a.error) == ("failed", NO_RESULT)
+    assert (a.failed_stage, a.pending_interrupt) == (1, None)
+    last = (await repo.messages(a.id))[-1]
+    assert (last.role, last.text) == (
+        "system",
+        "Failed at Researching topic: The run ended without a result",
+    )
+
+
+async def test_cancel_option_at_a_gate_cancels(make_manager):
+    m, repo, _ = make_manager(no_queries_script())
+    a = await at_no_queries(m, repo)
+    out = await asyncio.wait_for(
+        m.reply(a.id, {"option": "cancel", "author": "Nick"}), TIMEOUT
+    )
+    assert (out.status, out.pending_interrupt) == ("researching", None)
+    task = m._tasks[a.id]
+    await finish(m, a.id)
+    assert not task.cancelled()  # the gate raised RunCancelled; the task ended normally
+    a = await repo.get_article(a.id)
+    assert (a.status, a.pending_interrupt, a.error) == ("cancelled", None, None)
+    msgs = await repo.messages(a.id)
+    assert (msgs[-2].role, msgs[-2].text, msgs[-2].chosen_option) == (
+        "user",
+        "Cancel",
+        "cancel",
+    )
+    assert (msgs[-1].role, msgs[-1].text) == ("system", "Cancelled.")
+    assert sum(x.text == "Cancelled." for x in msgs) == 1
+    assert not m.is_running(a.id)
+    with pytest.raises(Conflict):
+        await m.cancel(a.id)
+
+
+# --- reply -----------------------------------------------------------------------
+
+
+async def test_feedback_on_completed_article_is_an_edit_pass(make_manager):
+    m, repo, bus = make_manager(
+        script(
+            writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+            validator=[ok("_PASS_"), ok("_PASS_")],
+        )
+    )
+    a = await completed_article(m, repo)
+    first_completed = a.completed_at
+    async with bus.subscribe(a.id) as q:
+        out = await asyncio.wait_for(
+            m.reply(a.id, {"text": "shorter intro", "author": "Ana"}), TIMEOUT
+        )
+        assert (out.status, out.edit_round, out.stage) == ("editing", 1, 4)
+        assert out.pending_interrupt is None
+        await finish(m, a.id)
+        events = drain(q)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.stage, a.article_md, a.edit_round) == (
+        "completed",
+        6,
+        "ARTICLE 2",
+        1,
+    )
+    assert a.pending_interrupt["kind"] == "finished"
+    assert a.completed_at is not None and a.completed_at >= first_completed
+    statuses = [d["status"] for k, d in events if k == "article"]
+    assert statuses[0] == "editing" and statuses[-1] == "completed"
+    # An edit pass reads "editing" throughout, never "writing" or "validating".
+    assert set(statuses) == {"editing", "completed"}
+    user = [x for x in await repo.messages(a.id) if x.role == "user"]
+    assert (user[-1].text, user[-1].author, user[-1].chosen_option) == (
+        "shorter intro",
+        "Ana",
+        None,
+    )
+
+
+async def test_two_replies_at_once_resume_once(make_manager):
+    llm = FakeLLM(script())
+    m, repo, _ = make_manager(llm=llm)
+    a = await at_plan_approval(m, repo)
+    results = await asyncio.wait_for(
+        asyncio.gather(
+            m.reply(a.id, dict(APPROVE)),
+            m.reply(a.id, dict(APPROVE)),
+            return_exceptions=True,
+        ),
+        TIMEOUT,
+    )
+    assert sum(isinstance(r, Conflict) for r in results) == 1
+    assert sum(isinstance(r, Article) for r in results) == 1
+    await finish(m, a.id)
+    msgs = await repo.messages(a.id)
+    assert [x.role for x in msgs].count("user") == 1
+    assert (await repo.get_article(a.id)).status == "completed"
+    assert [c[0] for c in llm.calls].count("writer") == 1  # the graph resumed once
+
+
+async def test_reply_conflicts_when_nothing_pending(make_manager):
+    search = BlockingSearch([[good_hit()]])
+    m, repo, _ = make_manager(script(), search=search)
+    a = await new_article(repo)
+    await m.start(a.id)
+    await entered(search)
+    # Running: the row reads researching.
+    with pytest.raises(Conflict):
+        await m.reply(a.id, dict(APPROVE))
+    # A task runs even though the row reads as waiting with a question.
+    question = {
+        "kind": "plan_approval",
+        "stage": 2,
+        "message": "?",
+        "options": [{"id": "approve", "label": "Approve plan"}],
+        "details": {},
+    }
+    await repo.update_article(a.id, status="needs_input", pending_interrupt=question)
+    with pytest.raises(Conflict):
+        await m.reply(a.id, dict(APPROVE))
+    assert [x.role for x in await repo.messages(a.id)].count("user") == 0
+    search.release.set()
+    await finish(m, a.id)
+
+    # Failed (no question pending).
+    f = await new_article(repo, "Robots")
+    await repo.update_article(f.id, status="failed", failed_stage=1, error="boom")
+    with pytest.raises(Conflict):
+        await m.reply(f.id, {"text": "go on"})
+    # Cancelled.
+    c = await new_article(repo, "Drones")
+    await repo.update_article(c.id, status="cancelled")
+    with pytest.raises(Conflict):
+        await m.reply(c.id, dict(APPROVE))
+    for x in (f, c):
+        assert await repo.messages(x.id) == []
+        assert not m.is_running(x.id)
+    with pytest.raises(KeyError):
+        await m.reply(uuid4(), dict(APPROVE))
+    # The checks released the reservation: a real reply still goes through.
+    await approve(m, a.id)
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "completed"
+
+
+async def expect_bad(m, repo, article_id, replies):
+    """Each reply raises BadReply and changes nothing: no row write, no chat, no run."""
+    before = await repo.get_article(article_id)
+    msgs = await repo.messages(article_id)
+    for r in replies:
+        with pytest.raises(BadReply):
+            await asyncio.wait_for(m.reply(article_id, r), TIMEOUT)
+        assert not m.is_running(article_id)
+    after = await repo.get_article(article_id)
+    assert after.pending_interrupt == before.pending_interrupt
+    assert (after.status, after.stage, after.edit_round) == (
+        before.status,
+        before.stage,
+        before.edit_round,
+    )
+    assert after.updated_at == before.updated_at  # nothing written
+    assert await repo.messages(article_id) == msgs
+
+
+async def test_reply_validation(make_manager):
+    m, repo, _ = make_manager(
+        script(writer=[ok("ARTICLE"), ok("ARTICLE 2")], validator=[ok("_PASS_")] * 2)
+    )
+    a = await at_plan_approval(m, repo)
+    await expect_bad(
+        m,
+        repo,
+        a.id,
+        [
+            {"option": "nope"},
+            {},
+            {"option": None, "text": None},
+            {"text": "   "},
+            {"text": "x" * 10_001},
+            {"option": "approve", "text": "x" * 10_001},
+            {"option": "cancel"},  # not offered here; the cancel endpoint cancels
+        ],
+    )
+    # The rejected replies released the reservation: a good one goes through.
+    await approve(m, a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert a.status == "completed"
+
+    # At finished: no options at all, so any option is refused.
+    await expect_bad(
+        m, repo, a.id, [{"option": "cancel"}, {"option": "approve"}, {"text": ""}]
+    )
+    # 10 000 characters is the limit, not over it.
+    out = await m.reply(a.id, {"text": "x" * 10_000})
+    assert out.status == "editing"
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "completed"
+
+    # An option that needs text, sent without it.
+    m2, repo2, _ = make_manager(no_queries_script())
+    b = await at_no_queries(m2, repo2)
+    await expect_bad(
+        m2,
+        repo2,
+        b.id,
+        [{"option": "change_topic"}, {"option": "change_topic", "text": "  "}],
+    )
+
+
+async def test_reply_with_removed_model_fails_cleanly(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await at_plan_approval(m, repo)
+    # A restart with "think-a" gone from models.json (same database and graph).
+    m2, _, _ = make_manager(script(), models={"fast-a": ep("fast-a")})
+    await asyncio.wait_for(m2.reply(a.id, dict(APPROVE)), TIMEOUT)
+    await finish(m2, a.id)
+    a = await repo.get_article(a.id)
+    assert a.status == "failed" and "think-a" in a.error
+    assert (a.failed_stage, a.pending_interrupt) == (2, None)
+    last = (await repo.messages(a.id))[-1]
+    assert last.role == "system" and last.text.startswith("Failed at Approve plan: ")
+    assert "think-a" in last.text
+    assert not m2.is_running(a.id)
+    # Retry fails the same way: no stuck run.
+    await m2.retry(a.id)
+    await finish(m2, a.id)
+    a = await repo.get_article(a.id)
+    assert a.status == "failed" and "think-a" in a.error
+    assert not m2.is_running(a.id)
+
+
+# --- retry and restart recovery ----------------------------------------------------
+
+
+async def test_retry_from_checkpoint_does_not_repeat_work(make_manager):
+    llm = FakeLLM(script())
+    m, repo, _ = make_manager(llm=llm, search=FlakySearch([[good_hit()]]))
+    a = await new_article(repo)
+    await m.start(a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.error, a.failed_stage) == ("failed", "boom", 1)
+    out = await asyncio.wait_for(m.retry(a.id), TIMEOUT)
+    assert (out.status, out.error, out.failed_stage) == ("queued", None, None)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "plan_approval")
+    assert (a.error, a.failed_stage) == (None, None)
+    roles = [c[0] for c in llm.calls]
+    assert roles.count("query_gen") == 3
+    assert roles.count("query_select") == 1
+
+
+async def test_retry_without_checkpoint_starts_the_run(make_manager, graph):
+    search = FakeSearch([[good_hit()]])
+    m, repo, _ = make_manager(script(), search=search)
+    a = await new_article(repo)
+    await repo.update_article(a.id, status="failed", failed_stage=1, error=INTERRUPTED)
+    assert not (await graph.aget_state(thread(a.id))).values
+    out = await asyncio.wait_for(m.retry(a.id), TIMEOUT)
+    assert (out.status, out.error, out.failed_stage) == ("queued", None, None)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "plan_approval")
+    assert a.plan_md == "PLAN"
+    # Started from the topic: the research ran.
+    assert [queries for queries, _, _ in search.calls] == [["s"]]
+    assert (await graph.aget_state(thread(a.id))).values["user_topic"] == "AI video"
+
+
+async def test_retry_conflicts_unless_failed(make_manager):
+    search = BlockingSearch([[good_hit()], [good_hit()]])
+    m, repo, _ = make_manager(two_runs(), search=search)
+
+    async def refused(article_id):
+        before = await repo.get_article(article_id)
+        with pytest.raises(Conflict):
+            await asyncio.wait_for(m.retry(article_id), TIMEOUT)
+        after = await repo.get_article(article_id)
+        assert (after.status, after.updated_at) == (before.status, before.updated_at)
+
+    # Running; then a row that reads failed while its task still runs.
+    a = await new_article(repo)
+    await m.start(a.id)
+    await entered(search)
+    await refused(a.id)
+    await repo.update_article(a.id, status="failed", error="boom", failed_stage=1)
+    await refused(a.id)
+    search.release.set()
+    await finish(m, a.id)
+    # Waiting for input.
+    assert (await repo.get_article(a.id)).status == "needs_input"
+    await refused(a.id)
+    # Completed, editing, cancelled.
+    for status in ("completed", "editing", "cancelled"):
+        x = await new_article(repo, status)
+        await repo.update_article(x.id, status=status)
+        await refused(x.id)
+        assert not m.is_running(x.id)
+    with pytest.raises(KeyError):
+        await m.retry(uuid4())
+
+    # Two retries at once: one goes through.
+    f = await new_article(repo, "Robots")
+    await repo.update_article(f.id, status="failed", error="boom", failed_stage=1)
+    results = await asyncio.wait_for(
+        asyncio.gather(m.retry(f.id), m.retry(f.id), return_exceptions=True), TIMEOUT
+    )
+    assert sum(isinstance(r, Conflict) for r in results) == 1
+    assert sum(isinstance(r, Article) for r in results) == 1
+    await finish(m, f.id)
+    assert (await repo.get_article(f.id)).status == "needs_input"
+
+
+async def test_shutdown_marks_running_articles_failed_not_cancelled(make_manager):
+    search = BlockingSearch([[good_hit()]])
+    m, repo, _ = make_manager(script(), search=search)
+    a = await new_article(repo)
+    await m.start(a.id)
+    await entered(search)
+    assert (await repo.get_article(a.id)).status == "researching"
+    await asyncio.wait_for(m.shutdown(), TIMEOUT)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.error) == ("failed", INTERRUPTED)
+    assert (a.failed_stage, a.pending_interrupt) == (1, None)
+    assert all(x.text != "Cancelled." for x in await repo.messages(a.id))
+    # The server comes back: a new manager, with a search that doesn't block.
+    llm = FakeLLM(script())
+    m2, _, _ = make_manager(llm=llm)
+    out = await asyncio.wait_for(m2.retry(a.id), TIMEOUT)
+    assert out.status == "queued"
+    await finish(m2, a.id)
+    a = await repo.get_article(a.id)
+    assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "plan_approval")
+    assert (a.error, a.failed_stage) == (None, None)
+    # Carried on from the checkpoint: queries were not generated again.
+    assert [c[0] for c in llm.calls] == ["analyser"]
+
+
+async def test_recover_fails_live_rows(make_manager):
+    m, repo, _ = make_manager(script())
+    live = await new_article(repo)
+    await repo.update_article(live.id, status="researching", stage=1)
+    waiting = await new_article(repo, "Robots")
+    question = {"kind": "plan_approval", "stage": 2, "message": "?", "options": []}
+    await repo.update_article(
+        waiting.id, status="needs_input", stage=2, pending_interrupt=question
+    )
+    before = await repo.get_article(waiting.id)
+    assert await m.recover() == 1
+    live = await repo.get_article(live.id)
+    assert (live.status, live.error) == ("failed", INTERRUPTED)
+    assert (live.failed_stage, live.pending_interrupt) == (1, None)
+    assert await repo.get_article(waiting.id) == before
