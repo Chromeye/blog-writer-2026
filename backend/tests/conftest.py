@@ -32,8 +32,19 @@ def _unreachable(url: str) -> str | None:
         return type(exc).__name__
 
 
+def skip_live_items(items, environ=os.environ) -> None:
+    """Skip every `live` test unless RUN_LIVE=1: live tests spend real credit."""
+    if environ.get("RUN_LIVE") == "1":
+        return
+    skip = pytest.mark.skip(reason="live test: set RUN_LIVE=1 to run it")
+    for item in items:
+        if "live" in item.keywords:
+            item.add_marker(skip)
+
+
 def pytest_collection_modifyitems(config, items):
-    """Skip Postgres tests unless a test database is configured and reachable."""
+    """Skip live tests without RUN_LIVE=1; skip pg tests without a reachable test DB."""
+    skip_live_items(items)
     pg_items = [item for item in items if "pg" in item.keywords]
     if not pg_items:
         return
