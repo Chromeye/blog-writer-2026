@@ -38,6 +38,8 @@ The order matters: when nothing is chosen in Settings, each dropdown defaults to
 | `thinking_control` | string | no | `none` | `chat_template_kwargs`, `reasoning_effort`, `anthropic_effort`, `none` | How "thinking on / off" is sent. See the table below. |
 | `effort_thinking` | string | no | `medium` | `low`, `medium`, `high`, `xhigh`, `max` | Effort used when thinking is on. Only for `reasoning_effort` and `anthropic_effort`. Claude accepts all five; OpenAI models usually accept `low`, `medium`, `high` (check the model). |
 | `effort_fast` | string | no | `low` | same as above | Effort used when thinking is off. |
+| `price_in_per_mtok` | number | cloud models (`local: false`): yes | none | `>= 0`, USD per million input tokens | Used for the per-article cost. Take it from the provider's pricing page. Leave out for `local: true` (cost 0). |
+| `price_out_per_mtok` | number | cloud models: yes | none | `>= 0`, USD per million output tokens | As above, for output tokens (thinking tokens count as output). |
 | `max_tokens_thinking` | integer | no | `30000` | positive integer | Output limit when thinking is on (thinking counts against it on local models). |
 | `max_tokens_fast` | integer | no | `10000` | positive integer | Output limit when thinking is off. |
 | `timeout_s` | number | no | `1800` | seconds | One call's time limit. Local long-form writing can take many minutes. |
@@ -55,12 +57,19 @@ The order matters: when nothing is chosen in Settings, each dropdown defaults to
 
 For Ollama and LM Studio, which value works depends on the server version and the model; try `chat_template_kwargs` first, then `none`.
 
+## Prices and cost
+
+The cost of one call is `(input_tokens * price_in_per_mtok + output_tokens * price_out_per_mtok) / 1,000,000` USD. Local models have no prices and cost 0. For Claude, cache tokens (not used today) count as input.
+
+The prices in `deploy/models.example.json` are starting points, not authoritative: check them against the provider's pricing page (and, for Bedrock, the on-demand price for your region) before relying on the cost figures.
+
 ## Rules checked at startup
 
 - `id` must be unique.
 - `openai_compatible` needs `base_url` and can't use `anthropic_effort`.
 - `anthropic` can only use `anthropic_effort` or `none`.
 - `platform: bedrock` needs `aws_region`.
+- A model with `local: false` needs both `price_in_per_mtok` and `price_out_per_mtok`.
 - Every `${VAR}` and every `api_key_env` of an enabled model must be set in `.env`.
 
 ## Example

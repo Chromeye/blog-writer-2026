@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from blog_agent.llm.types import Effort, Role, ThinkingControl
+from blog_agent.llm.types import Effort, Role, ThinkingControl, Usage
 
 
 class RegistryError(Exception):
@@ -39,9 +39,18 @@ class ModelEntry(BaseModel):
     timeout_s: float = 1800
     temperature_thinking: float | None = None
     temperature_fast: float | None = None
+    # USD per million tokens. Required for cloud models (local=false).
+    price_in_per_mtok: float | None = Field(None, ge=0)
+    price_out_per_mtok: float | None = Field(None, ge=0)
 
     @model_validator(mode="after")
     def _check_provider_rules(self) -> "ModelEntry":
+        if not self.local and (
+            self.price_in_per_mtok is None or self.price_out_per_mtok is None
+        ):
+            raise ValueError(
+                "price_in_per_mtok and price_out_per_mtok are required for a cloud model (local=false)"
+            )
         if self.provider == "openai_compatible":
             if not self.base_url:
                 raise ValueError("base_url is required for provider openai_compatible")
@@ -57,6 +66,16 @@ class ModelEntry(BaseModel):
             if self.platform == "bedrock" and not self.aws_region:
                 raise ValueError("aws_region is required for platform bedrock")
         return self
+
+
+def call_cost(entry: ModelEntry, usage: Usage) -> float:
+    """USD for one call; 0.0 for a model without prices (local)."""
+    if entry.price_in_per_mtok is None or entry.price_out_per_mtok is None:
+        return 0.0
+    return (
+        usage.input_tokens * entry.price_in_per_mtok
+        + usage.output_tokens * entry.price_out_per_mtok
+    ) / 1_000_000
 
 
 @dataclass(frozen=True)

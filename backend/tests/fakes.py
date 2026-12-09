@@ -86,6 +86,8 @@ def ep(id: str, **kw: object) -> ModelEntry:
         "provider": "openai_compatible",
         "base_url": "http://llm.test/v1",
         "model": "m",
+        "price_in_per_mtok": 1.0,
+        "price_out_per_mtok": 2.0,
     }
     fields.update(kw)
     return ModelEntry(**fields)  # type: ignore[arg-type]
@@ -100,6 +102,8 @@ def ep_claude(**kw: object) -> ModelEntry:
         "model": "claude-opus-5-5",
         "api_key_env": "ANTHROPIC_API_KEY",
         "thinking_control": "anthropic_effort",
+        "price_in_per_mtok": 1.0,
+        "price_out_per_mtok": 2.0,
     }
     fields.update(kw)
     return ModelEntry(**fields)  # type: ignore[arg-type]

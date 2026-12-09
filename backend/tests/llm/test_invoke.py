@@ -3,7 +3,7 @@ from pydantic import BaseModel
 
 from blog_agent.llm.invoke import LLMClient
 from blog_agent.llm.registry import ModelChoice
-from blog_agent.llm.types import EmptyLLMOutput, LLMRefusal, LLMResult
+from blog_agent.llm.types import EmptyLLMOutput, LLMRefusal, LLMResult, Usage
 from tests.fakes import ep
 
 
@@ -130,3 +130,23 @@ async def test_adapters_cached_per_model_id():
     await c.call("analyser", MSGS)
     await c.call("router", MSGS)
     assert built == ["t", "f"]
+
+
+async def test_usage_reported_for_each_attempt(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        "blog_agent.llm.invoke.report", lambda kind, **d: events.append((kind, d))
+    )
+    fa = FakeAdapter(
+        [
+            LLMResult("", None, "length", Usage(900, 30000)),
+            LLMResult("ok", None, "complete", Usage(900, 400)),
+        ]
+    )
+    await client(fa).call("writer", MSGS)
+    usage = [d for k, d in events if k == "llm_usage"]
+    assert [(u["input_tokens"], u["output_tokens"]) for u in usage] == [
+        (900, 30000),
+        (900, 400),
+    ]
+    assert usage[0]["role"] == "writer" and usage[0]["model"] == "t"

@@ -21,7 +21,9 @@
       "base_url": "https://api.openai.com/v1",
       "model": "<model id>",
       "api_key_env": "OPENAI_API_KEY",
-      "thinking_control": "reasoning_effort"
+      "thinking_control": "reasoning_effort",
+      "price_in_per_mtok": 2.0,
+      "price_out_per_mtok": 8.0
     },
     {
       "id": "claude",
@@ -32,7 +34,9 @@
       "api_key_env": "ANTHROPIC_API_KEY",
       "thinking_control": "anthropic_effort",
       "effort_thinking": "high",
-      "effort_fast": "low"
+      "effort_fast": "low",
+      "price_in_per_mtok": 4.0,
+      "price_out_per_mtok": 20.0
     },
     {
       "id": "claude-bedrock",
@@ -44,7 +48,9 @@
       "model": "global.anthropic.claude-opus-5-5",
       "thinking_control": "anthropic_effort",
       "effort_thinking": "high",
-      "effort_fast": "low"
+      "effort_fast": "low",
+      "price_in_per_mtok": 4.0,
+      "price_out_per_mtok": 20.0
     }
   ]
 }

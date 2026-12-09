@@ -3,16 +3,18 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from pydantic import ValidationError
 
 from blog_agent.llm import registry
 from blog_agent.llm.registry import (
     ModelChoice,
     RegistryError,
+    call_cost,
     default_choice,
     load_models,
     resolve,
 )
-from blog_agent.llm.types import Role
+from blog_agent.llm.types import Role, Usage
 from tests.fakes import ep
 
 LOCAL = {
@@ -30,6 +32,8 @@ CLAUDE = {
     "model": "claude-opus-5-5",
     "api_key_env": "ANTHROPIC_API_KEY",
     "thinking_control": "anthropic_effort",
+    "price_in_per_mtok": 4,
+    "price_out_per_mtok": 20,
 }
 
 
@@ -211,3 +215,20 @@ def test_every_role_has_a_slot_and_thinking_default():
 def test_resolve_unknown_model():
     with pytest.raises(RegistryError, match="unknown model: nope"):
         resolve("writer", ModelChoice("nope", "nope"), {})
+
+
+def test_cloud_model_needs_prices():
+    with pytest.raises(ValidationError, match="required for a cloud model"):
+        ep("c", local=False, price_in_per_mtok=None, price_out_per_mtok=None)
+
+
+def test_local_model_needs_no_prices():
+    e = ep("l", local=True, price_in_per_mtok=None, price_out_per_mtok=None)
+    assert e.price_in_per_mtok is None
+
+
+def test_call_cost():
+    cloud = ep("c", price_in_per_mtok=3, price_out_per_mtok=15)
+    assert call_cost(cloud, Usage(1_000_000, 200_000)) == pytest.approx(6.0)
+    local = ep("l", local=True, price_in_per_mtok=None, price_out_per_mtok=None)
+    assert call_cost(local, Usage(5000, 500)) == 0.0

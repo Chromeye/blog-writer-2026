@@ -12,6 +12,7 @@ from blog_agent.llm.providers.anthropic import (
     anthropic_thinking_kwargs,
 )
 from blog_agent.llm.providers.openai_compatible import OpenAICompatibleAdapter
+from blog_agent.llm.types import Usage
 from tests.fakes import ep, ep_claude
 
 MSGS = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
@@ -26,7 +27,13 @@ def _event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(data)}\n\n"
 
 
-def sse_message(text: str, stop_reason: str, *, thinking: str | None = None) -> bytes:
+def sse_message(
+    text: str,
+    stop_reason: str,
+    *,
+    thinking: str | None = None,
+    start_usage: dict | None = None,
+) -> bytes:
     """A streamed Messages API response: optional thinking block, then one text block."""
     ev = [
         _event(
@@ -41,7 +48,7 @@ def sse_message(text: str, stop_reason: str, *, thinking: str | None = None) -> 
                     "content": [],
                     "stop_reason": None,
                     "stop_sequence": None,
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                    "usage": start_usage or {"input_tokens": 1, "output_tokens": 1},
                 },
             },
         )
@@ -112,7 +119,7 @@ def sse_message(text: str, stop_reason: str, *, thinking: str | None = None) -> 
             {
                 "type": "message_delta",
                 "delta": {"stop_reason": stop_reason, "stop_sequence": None},
-                "usage": {"output_tokens": 5},
+                "usage": {"output_tokens": 40 if start_usage else 5},
             },
         ),
         _event("message_stop", {"type": "message_stop"}),
@@ -278,3 +285,20 @@ async def test_live_claude_smoke():
         thinking=False,
     )
     assert r.text.strip()
+
+
+async def test_usage_includes_cache_tokens():
+    a, _ = adapter(
+        sse_message(
+            "ok",
+            "end_turn",
+            start_usage={
+                "input_tokens": 100,
+                "cache_creation_input_tokens": 20,
+                "cache_read_input_tokens": 5,
+                "output_tokens": 1,
+            },
+        )
+    )
+    r = await a.generate(MSGS, schema=None, thinking=False)
+    assert r.usage == Usage(125, 40)

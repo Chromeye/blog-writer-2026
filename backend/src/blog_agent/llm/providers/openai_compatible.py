@@ -10,7 +10,13 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
 from blog_agent.llm.registry import ModelEntry
-from blog_agent.llm.types import LLMResult, Message, ProviderAdapter, StopReason
+from blog_agent.llm.types import (
+    LLMResult,
+    Message,
+    ProviderAdapter,
+    StopReason,
+    Usage,
+)
 
 _STOP: dict[str, StopReason] = {
     "stop": "complete",
@@ -41,6 +47,13 @@ def _stop(msg: BaseMessage) -> StopReason:
         msg.response_metadata.get("finish_reason") if msg.response_metadata else None
     )
     return _STOP.get(reason, "other") if isinstance(reason, str) else "other"
+
+
+def _usage(msg: BaseMessage) -> Usage | None:
+    meta = getattr(msg, "usage_metadata", None)
+    if not meta:
+        return None
+    return Usage(int(meta.get("input_tokens", 0)), int(meta.get("output_tokens", 0)))
 
 
 def _to_lc(messages: list[Message]) -> list[BaseMessage]:
@@ -88,7 +101,9 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         lc = _to_lc(messages)
         if schema is None:
             msg = await chat.ainvoke(lc)
-            return LLMResult(text=_text(msg), parsed=None, stop=_stop(msg))
+            return LLMResult(
+                text=_text(msg), parsed=None, stop=_stop(msg), usage=_usage(msg)
+            )
         # Pass the JSON schema (not the class) so the SDK does not parse the reply itself:
         # its parser raises on invalid output. It still raises on truncated or filtered output,
         # which is caught below.
@@ -102,10 +117,12 @@ class OpenAICompatibleAdapter(ProviderAdapter):
             openai.ContentFilterFinishReasonError,
         ) as e:
             choice = e.completion.choices[0]
+            u = e.completion.usage
             return LLMResult(
                 text=choice.message.content or "",
                 parsed=None,
                 stop=_STOP.get(choice.finish_reason, "other"),
+                usage=Usage(u.prompt_tokens, u.completion_tokens) if u else None,
             )
         raw = out["raw"]
         parsed: BaseModel | None = None
@@ -118,4 +135,5 @@ class OpenAICompatibleAdapter(ProviderAdapter):
             text=_text(raw) if isinstance(raw, AIMessage) else "",
             parsed=parsed,
             stop=_stop(raw),
+            usage=_usage(raw) if isinstance(raw, AIMessage) else None,
         )

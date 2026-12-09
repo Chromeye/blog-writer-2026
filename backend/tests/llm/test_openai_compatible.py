@@ -9,6 +9,7 @@ from blog_agent.llm.providers.openai_compatible import (
     OpenAICompatibleAdapter,
     thinking_kwargs,
 )
+from blog_agent.llm.types import Usage
 from tests.fakes import ep
 
 URL = "http://llm.test/v1/chat/completions"
@@ -208,3 +209,28 @@ async def test_structured_invalid_json_with_stop_returns_none(llm_mock):
         MSGS, schema=Verdict, thinking=False
     )
     assert (r.parsed, r.text, r.stop) == (None, "not json", "complete")
+
+
+async def test_usage_from_response(llm_mock):
+    body = completion("hello")
+    body["usage"] = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
+    llm_mock.respond(body)
+    a = OpenAICompatibleAdapter(ep("a"))
+    r = await a.generate(MSGS, schema=None, thinking=False)
+    assert r.usage == Usage(120, 30)
+    body = completion('{"verdict":"write","questions":[]}')
+    body["usage"] = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
+    llm_mock.respond(body)
+    r = await a.generate(MSGS, schema=Verdict, thinking=False)
+    assert r.usage == Usage(120, 30)
+
+
+async def test_usage_on_length_error(llm_mock):
+    body = completion('{"verdict":', finish="length")
+    body["usage"] = {"prompt_tokens": 200, "completion_tokens": 50, "total_tokens": 250}
+    llm_mock.respond(body)
+    r = await OpenAICompatibleAdapter(ep("a")).generate(
+        MSGS, schema=Verdict, thinking=True
+    )
+    assert r.stop == "length"
+    assert r.usage == Usage(200, 50)

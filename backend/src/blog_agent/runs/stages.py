@@ -89,8 +89,10 @@ def merged_values(snapshot: StateSnapshot) -> dict:
     return values
 
 
-def progress_text(event: dict) -> str:
+def progress_text(event: dict) -> str | None:
     match event.get("kind"):
+        case "llm_usage":
+            return None  # recorded as a cost row, not a progress line
         case "sources_found":
             n = event["count"]
             return (

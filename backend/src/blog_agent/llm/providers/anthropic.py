@@ -12,7 +12,13 @@ from anthropic import AsyncAnthropic, AsyncAnthropicBedrock, transform_schema
 from pydantic import BaseModel, ValidationError
 
 from blog_agent.llm.registry import ModelEntry
-from blog_agent.llm.types import LLMResult, Message, ProviderAdapter, StopReason
+from blog_agent.llm.types import (
+    LLMResult,
+    Message,
+    ProviderAdapter,
+    StopReason,
+    Usage,
+)
 
 _STOP: dict[str, StopReason] = {
     "end_turn": "complete",
@@ -91,6 +97,17 @@ class AnthropicAdapter(ProviderAdapter):
                 parsed = schema.model_validate_json(text)
             except ValidationError:
                 parsed = None
+        u = msg.usage
+        # No prompt caching is used, so cache tokens are priced as input.
+        usage = Usage(
+            u.input_tokens
+            + (u.cache_creation_input_tokens or 0)
+            + (u.cache_read_input_tokens or 0),
+            u.output_tokens,
+        )
         return LLMResult(
-            text=text, parsed=parsed, stop=_STOP.get(msg.stop_reason or "", "other")
+            text=text,
+            parsed=parsed,
+            stop=_STOP.get(msg.stop_reason or "", "other"),
+            usage=usage,
         )

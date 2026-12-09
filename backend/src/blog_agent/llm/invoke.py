@@ -46,6 +46,7 @@ class LLMClient:
         adapter = self._adapter(entry)
 
         result = await adapter.generate(messages, schema=schema, thinking=use_thinking)
+        _report_usage(role, entry, result)
         if result.stop == "refusal":
             raise LLMRefusal(role)
         if not _is_bad(result, schema):
@@ -53,11 +54,23 @@ class LLMClient:
 
         report("llm_retry", role=role, reason=result.stop)
         result = await adapter.generate(messages, schema=schema, thinking=False)
+        _report_usage(role, entry, result)
         if result.stop == "refusal":
             raise LLMRefusal(role)
         if _is_bad(result, schema):
             raise EmptyLLMOutput(role)
         return result
+
+
+def _report_usage(role: Role, entry: ModelEntry, result: LLMResult) -> None:
+    if result.usage is not None:
+        report(
+            "llm_usage",
+            role=role,
+            model=entry.id,
+            input_tokens=result.usage.input_tokens,
+            output_tokens=result.usage.output_tokens,
+        )
 
 
 def _is_bad(result: LLMResult, schema: type[T] | None) -> bool:

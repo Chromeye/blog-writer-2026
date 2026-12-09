@@ -16,11 +16,18 @@ Effort = Literal["low", "medium", "high", "xhigh", "max"]
 StopReason = Literal["complete", "length", "refusal", "other"]
 
 
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int
+    output_tokens: int
+
+
 @dataclass
 class LLMResult:
     text: str
     parsed: BaseModel | None
     stop: StopReason
+    usage: Usage | None = None
 
 
 class ProviderAdapter(Protocol):

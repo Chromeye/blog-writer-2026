@@ -86,3 +86,7 @@ async def test_merged_values_reads_paused_subgraph():
     assert "article_plan" not in snap.values or not snap.values["article_plan"]
     assert merged_values(snap)["article_plan"] == "PLAN"
     assert merged_values(snap)["user_topic"] == TOPIC
+
+
+def test_usage_events_are_not_progress_lines():
+    assert progress_text({"kind": "llm_usage", "input_tokens": 1}) is None

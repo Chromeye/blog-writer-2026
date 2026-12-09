@@ -166,7 +166,8 @@ async def _stream(
     ):
         if mode == "custom":
             tracker.enter(EVENT_STAGE.get(chunk.get("kind")))
-            out(f"  {progress_text(chunk)}")
+            if (line := progress_text(chunk)) is not None:
+                out(f"  {line}")
         else:
             for node in chunk:
                 tracker.enter(stage_for_node(node))
