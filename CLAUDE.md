@@ -2,7 +2,7 @@
 
 LangGraph pipeline that researches a topic, plans a blog article, writes it, and validates it. It's a working notebook prototype today. The goal is an app that runs on office infra and is used by the owner plus 2–3 colleagues, with human review of the article plan and a choice of models per step (local RTX 4090 or cloud). The product is branded **Chromeye X** (Chromeye's AI-products offshoot) / **Blog Agent**. It's used internally, and the repo is **public** on GitHub (`Chromeye/blog-writer-2026`, MIT licence). Keep secrets, office hostnames/IPs, network and home/office infrastructure details and client-specific content out of everything committed: code, config defaults, docs and commit messages. Those go in `.env` or the git-ignored `CLAUDE.local.md`.
 
-## Status (as of 2026-12-08)
+## Status (as of 2026-12-09)
 
 - **Technical design approved** (2026-12-07): `docs/plans/2026-12-07-technical-design.md`. It is the source of truth for stack, repo layout, graph changes, interrupts, API, persistence and deployment. Read it before planning or building.
 - Git repo on `main`. The notebook `Various_Coding_Tests_Misc (1).ipynb` and `modules/` are local only and git-ignored: the notebook's outputs and `modules/consolidate_docs.py` contain internal hosts. `modules/consolidate_docs.py` is ported into the package with its relay URL and key read from `.env`.
@@ -136,8 +136,9 @@ Details in `docs/plans/2026-12-07-technical-design.md`.
 
 1. ~~Choose the stack~~ Done. 2. ~~Write the technical design~~ Done and approved.
 3. ~~Plan 1 review and build~~ Done 2026-12-08 (subagent-driven, review after each task, final whole-branch review). Merged to local `main`; push when the owner asks.
-4. **Resume here:** owner's manual acceptance of the CLI (`cd backend && uv run blog-agent run --topic "..." --company streameye`: plan approval, finished, one feedback pass, kill + `resume --thread <id>`), and a one-call Claude-via-Bedrock check once `claude-bedrock` is enabled in `deploy/models.json` with a region. Then write Plan 2 (API + run manager + app tables), then 3 (Next.js UI), 4 (deployment).
-5. **Remaining build order:** API → UI screens in DESIGN.md order (Home, New Article states, Article View, Settings) → local full-stack profile → office host migration.
+4. ~~CLI acceptance prep~~ Done 2026-12-09: Bedrock key (cost-tagged) checked with one call; local-model `length` failures fixed (token budgets, writer without thinking, see build notes); citations now `[n]` + `## Sources`; tests use the separate `blog_test` database (`TEST_DATABASE_URL`), and test threads were removed from `blog`. The owner is running the manual CLI acceptance with the new settings.
+5. **Resume here:** write Plan 2 (API + run manager + app tables) with the writing-plans flow, starting from "Build notes for Plan 2" below. Then Plan 3 (Next.js UI), Plan 4 (deployment).
+6. **Remaining build order:** API → UI screens in DESIGN.md order (Home, New Article states, Article View, Settings) → local full-stack profile → office host migration.
 
 ## Build notes for Plan 2
 
