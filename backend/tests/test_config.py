@@ -20,6 +20,7 @@ def test_settings_read_env(monkeypatch, tmp_path):
     assert s.crawl_farm_url == "https://relay.example/fetch-html"
     assert s.crawl_farm_key.get_secret_value() == "k"
     assert s.app_env == "dev"
+    assert s.max_concurrent_runs == 2
 
 
 def test_settings_missing_var_names_it(monkeypatch):

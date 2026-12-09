@@ -1,5 +1,7 @@
 """The six UI stages and how graph nodes and questions map onto them."""
 
+from langgraph.types import StateSnapshot
+
 from blog_agent.graph.nodes.main import FINISHED
 from blog_agent.graph.nodes.research import (
     MAIN_SEARCH,
@@ -46,3 +48,62 @@ def stage_for_node(node: str) -> int | None:
 
 def stage_for_question(q: PendingQuestion) -> int:
     return q["stage"]
+
+
+# Progress events arrive while their node is still running, before its update does.
+EVENT_STAGE: dict[str, int] = {
+    "sources_found": 1,
+    "research_round": 1,
+    "validator_cycle": 4,
+}
+
+
+def snapshot_stage(snapshot: StateSnapshot) -> int | None:
+    """The stage of the node due to run next, looking inside subgraphs first."""
+    for task in snapshot.tasks:
+        if isinstance(task.state, StateSnapshot):
+            inner = snapshot_stage(task.state)
+            if inner is not None:
+                return inner
+        stage = stage_for_node(task.name)
+        if stage is not None:
+            return stage
+    return None
+
+
+def has_failed_task(snapshot: StateSnapshot) -> bool:
+    """Whether a task, in this graph or a subgraph, stopped with an error."""
+    return any(
+        task.error is not None
+        or (isinstance(task.state, StateSnapshot) and has_failed_task(task.state))
+        for task in snapshot.tasks
+    )
+
+
+def merged_values(snapshot: StateSnapshot) -> dict:
+    """The snapshot's values overlaid with those of any paused subgraph (innermost wins)."""
+    values = dict(snapshot.values)
+    for task in snapshot.tasks:
+        if isinstance(task.state, StateSnapshot):
+            values.update(merged_values(task.state))
+    return values
+
+
+def progress_text(event: dict) -> str:
+    match event.get("kind"):
+        case "sources_found":
+            n = event["count"]
+            return (
+                f"Found {n} source{'' if n == 1 else 's'} "
+                f"({event['tavily_fallbacks']} from search-result text)."
+            )
+        case "research_round":
+            return f"Researching, round {event['round']}."
+        case "llm_retry":
+            return (
+                f"The {event['role']} model gave no usable output "
+                f"({event['reason']}); retrying without thinking."
+            )
+        case "validator_cycle":
+            return f"Reviewer pass {event['cycle']} of up to {event['of']}."
+    return f"{event}"

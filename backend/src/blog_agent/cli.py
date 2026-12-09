@@ -18,7 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Command, StateSnapshot
+from langgraph.types import Command
 from pydantic import ValidationError
 
 from blog_agent.config import REPO_ROOT, EnvSettings, load_env_file, load_settings
@@ -34,7 +34,15 @@ from blog_agent.llm.registry import (
     load_models,
 )
 from blog_agent.persistence import open_checkpointer
-from blog_agent.runs.stages import STAGES, stage_for_node, stage_for_question
+from blog_agent.runs.stages import (
+    EVENT_STAGE,
+    STAGES,
+    has_failed_task,
+    progress_text,
+    snapshot_stage,
+    stage_for_node,
+    stage_for_question,
+)
 
 ARTICLES_DIR = REPO_ROOT / "articles"
 
@@ -45,9 +53,6 @@ Ask = Callable[[str], str]
 Out = Callable[[str], None]
 
 _ASK_FIRST = object()  # resume at a pending question: ask before running anything
-
-# Progress events arrive while their node is still running, before its update does.
-_EVENT_STAGE = {"sources_found": 1, "research_round": 1, "validator_cycle": 4}
 
 
 def resume_hint(thread_id: str) -> str:
@@ -72,48 +77,6 @@ class _StageTracker:
             return
         self.stage = stage
         self.out(f"[stage {stage}/{len(STAGES)}] {STAGES[stage - 1]}")
-
-
-def _snapshot_stage(snapshot: StateSnapshot) -> int | None:
-    """The stage of the node due to run next, looking inside subgraphs first."""
-    for task in snapshot.tasks:
-        if isinstance(task.state, StateSnapshot):
-            inner = _snapshot_stage(task.state)
-            if inner is not None:
-                return inner
-        stage = stage_for_node(task.name)
-        if stage is not None:
-            return stage
-    return None
-
-
-def _has_failed_task(snapshot: StateSnapshot) -> bool:
-    """Whether a task, in this graph or a subgraph, stopped with an error."""
-    return any(
-        task.error is not None
-        or (isinstance(task.state, StateSnapshot) and _has_failed_task(task.state))
-        for task in snapshot.tasks
-    )
-
-
-def _event_line(event: dict) -> str:
-    match event.get("kind"):
-        case "sources_found":
-            n = event["count"]
-            return (
-                f"  Found {n} source{'' if n == 1 else 's'} "
-                f"({event['tavily_fallbacks']} from search-result text)."
-            )
-        case "research_round":
-            return f"  Researching, round {event['round']}."
-        case "llm_retry":
-            return (
-                f"  The {event['role']} model gave no usable output "
-                f"({event['reason']}); retrying without thinking."
-            )
-        case "validator_cycle":
-            return f"  Reviewer pass {event['cycle']} of up to {event['of']}."
-    return f"  {event}"
 
 
 def _section(out: Out, title: str, body: str) -> None:
@@ -202,8 +165,8 @@ async def _stream(
         subgraphs=True,
     ):
         if mode == "custom":
-            tracker.enter(_EVENT_STAGE.get(chunk.get("kind")))
-            out(_event_line(chunk))
+            tracker.enter(EVENT_STAGE.get(chunk.get("kind")))
+            out(f"  {progress_text(chunk)}")
         else:
             for node in chunk:
                 tracker.enter(stage_for_node(node))
@@ -235,13 +198,13 @@ async def drive(
         if not started:
             out(f"No run found for thread {thread_id}.")
             return 1
-        if snapshot.interrupts and not _has_failed_task(snapshot):
+        if snapshot.interrupts and not has_failed_task(snapshot):
             graph_input = _ASK_FIRST
         else:  # stopped or failed mid-run: continue from the last checkpoint
             # A gate that failed after its reply replays that reply; NO_REPLY only
             # replaces the reply stored for the run, so no later question takes it.
             graph_input = Command(resume=NO_REPLY)
-            tracker.enter(_snapshot_stage(snapshot))
+            tracker.enter(snapshot_stage(snapshot))
 
     while True:
         if graph_input is not _ASK_FIRST:
@@ -253,7 +216,7 @@ async def drive(
             except Exception as exc:  # noqa: BLE001 - any failure: report, offer resume
                 traceback.print_exception(exc, file=sys.stderr)
                 failed = await graph.aget_state(cfg, subgraphs=True)
-                stage = _snapshot_stage(failed) or tracker.stage or 1
+                stage = snapshot_stage(failed) or tracker.stage or 1
                 out(f"Failed at stage {stage}: {str(exc) or type(exc).__name__}")
                 out(f"Resume with: {hint}")
                 return 1

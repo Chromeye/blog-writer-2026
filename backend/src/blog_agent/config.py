@@ -21,6 +21,7 @@ class EnvSettings(BaseSettings):
     crawl_farm_key: SecretStr
     tone_samples_dir: Path
     app_env: Literal["dev", "prod"] = "dev"
+    max_concurrent_runs: int = 2
 
 
 def load_env_file(path: Path = REPO_ROOT / ".env") -> None:

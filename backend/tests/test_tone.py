@@ -67,3 +67,21 @@ def test_tone_samples_at_most_k(tmp_path):
 
 def test_tone_missing_root_returns_empty(tmp_path):
     assert ToneLibrary(tmp_path / "nope").sample("x") == []
+
+
+def test_companies_lists_folders_except_default(tmp_path):
+    for name in ("streameye", "chromeye", "default", ".git"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "notes.md").write_text("x")
+    assert ToneLibrary(tmp_path).companies() == ["chromeye", "streameye"]
+
+
+def test_sample_refuses_path_names(tmp_path):
+    root = tmp_path / "lib"
+    (root / "default").mkdir(parents=True)
+    (root / "default" / "a.md").write_text("# A\nbody")
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "secret" / "s.md").write_text("# S\nleak")
+    lib = ToneLibrary(root)
+    assert [s.title for s in lib.sample("../secret", k=1)] == ["A"]
+    assert [s.title for s in lib.sample("default/../../secret", k=1)] == ["A"]
