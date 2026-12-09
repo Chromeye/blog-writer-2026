@@ -1,5 +1,6 @@
 """Live smoke test against real services. Run with `uv run pytest -m live`."""
 
+import os
 import uuid
 
 import pytest
@@ -13,6 +14,7 @@ from blog_agent.persistence import open_checkpointer
 
 
 @pytest.mark.live
+@pytest.mark.pg
 async def test_live_smoke():
     load_env_file()
     settings = load_settings()
@@ -20,7 +22,7 @@ async def test_live_smoke():
     ctx = build_context(settings, RunParams(), choice)
     cfg = {"configurable": {"thread_id": f"live-{uuid.uuid4().hex}"}}
     topic = {"user_topic": "latest open-source video codecs", "company": "streameye"}
-    async with open_checkpointer(settings.database_url) as saver:
+    async with open_checkpointer(os.environ["TEST_DATABASE_URL"]) as saver:
         out = await build_graph(saver).ainvoke(topic, cfg, context=ctx)
     q = out["__interrupt__"][0].value
     assert q["kind"] == "plan_approval", q["message"]

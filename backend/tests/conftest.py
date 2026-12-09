@@ -3,6 +3,7 @@ import os
 import psycopg
 import pytest
 from dotenv import dotenv_values
+from psycopg.conninfo import conninfo_to_dict
 
 from blog_agent.config import REPO_ROOT
 
@@ -36,6 +37,11 @@ def pytest_collection_modifyitems(config, items):
     if not pg_items:
         return
     url = _test_database_url()
+    if url is not None and not str(conninfo_to_dict(url).get("dbname", "")).endswith(
+        "_test"
+    ):
+        # Guards the real database: tests drop and create threads freely.
+        raise pytest.UsageError(f"{_KEY} must name a database ending in _test")
     if url is None:
         reason = f"{_KEY} is not set"
     elif (error := _unreachable(url)) is not None:
