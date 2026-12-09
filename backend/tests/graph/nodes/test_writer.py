@@ -378,7 +378,7 @@ async def test_write_uses_company_tone():
     assert format_tone_samples(samples) in user
     assert "<plan>P</plan>" in user and "https://a.example/1" in user
     assert "- keep it light" in user
-    assert "Every factual claim" in system_prompt(llm)  # instructions
+    assert "Cite sources with numbered markers" in system_prompt(llm)  # instructions
 
 
 async def test_write_empty_output_asks():

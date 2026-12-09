@@ -1,5 +1,6 @@
 from datetime import date
 
+from blog_agent.graph.context import INSTRUCTIONS
 from blog_agent.graph.prompts import (
     ArticlePlan,
     DocAnalysis,
@@ -112,7 +113,7 @@ def test_validator_prompt():
     _shape(msgs)
     u = msgs[1]["content"]
     assert "'_PASS_'" in u and "PLAN" in u and "ART" in u and "- rule" in u
-    assert "List each claim with a missing link" in u
+    assert "List each claim with a missing citation" in u
 
 
 def test_write_with_feedback_prompt():
@@ -121,6 +122,8 @@ def test_write_with_feedback_prompt():
     u = msgs[1]["content"]
     for part in ("FB", "ART", "PLAN", "DOCS", "NOTES"):
         assert part in u
+    # The editor gets no instructions block, so it is told to keep the citation format.
+    assert "[1]" in u and "## Sources" in u
 
 
 def test_router_prompt():
@@ -160,6 +163,14 @@ def test_chat_notes_keeps_typed_turns_for_the_current_topic():
 def test_format_tone_samples_same_shape():
     out = format_tone_samples([ToneSample("A", "a"), ToneSample("B", "b")])
     assert out == "<article>\n# A\n\na\n</article>\n\n<article>\n# B\n\nb\n</article>"
+
+
+def test_instructions_ask_for_numbered_citations():
+    # Inline [n] markers and one numbered Sources list, not a full link per claim.
+    assert "[1], [2]" in INSTRUCTIONS
+    assert "## Sources" in INSTRUCTIONS
+    assert "1. [Source title](url)" in INSTRUCTIONS
+    assert "[text](url)" not in INSTRUCTIONS
 
 
 def test_schemas():

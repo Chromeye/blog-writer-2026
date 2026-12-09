@@ -71,7 +71,11 @@ async def test_validator_pass_ends():
     role, thinking, _ = llm.calls[0]
     assert role == "validator" and thinking is None
     user = user_prompt(llm)
-    assert "PLAN" in user and "DRAFT" in user and "Every factual claim" in user
+    assert (
+        "PLAN" in user
+        and "DRAFT" in user
+        and "Cite sources with numbered markers" in user
+    )
 
 
 async def test_validator_feedback_goes_to_editor():

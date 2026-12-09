@@ -269,7 +269,7 @@ Below are additional instructions to validate:
 
 <instructions>
 {instructions}
-- List each claim with a missing link so the editor can add it.
+- List each claim with a missing citation so the editor can add it.
 </instructions>
 
 Here is the article to review:
@@ -282,7 +282,7 @@ An exmaple feedback:
 
 - Section <section_title> does not comply with the plan. It is too ambiguous and vague. Correct it with greater focus on
 <concrete_recommendation>
-- Claim <claim_quote> has no corresponding link to source material. Either find it in the sources you have or drop the claim
+- Claim <claim_quote> has no citation to source material. Either find it in the sources you have or drop the claim
 - You have used '_' too frequently. Rework/ rephrase 3 occurences of the long dash to make your writing resemble human output more.
 """
     return _msgs(system, user)
@@ -309,6 +309,9 @@ Article Plan for reference if the feedback refers to it:
 <article_plan>
 {plan}
 </article_plan>
+
+Keep the citation format: numbered markers like [1] after claims, and the numbered '## Sources' list at the end with
+`1. [Source title](url)` entries. If you add or remove sources, renumber so markers and list still match.
 
 Context sources from researched documents. Only use the context you have, do not make up facts:
 <documents>
