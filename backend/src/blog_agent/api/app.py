@@ -7,7 +7,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from blog_agent.api import meta, settings
+from blog_agent.api import articles, meta, settings
 from blog_agent.api.deps import AppDeps, open_app_deps
 from blog_agent.config import load_env_file
 
@@ -29,7 +29,7 @@ def create_app(
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    for module in (settings, meta):
+    for module in (settings, meta, articles):
         app.include_router(module.router, prefix="/api")
     return app
 

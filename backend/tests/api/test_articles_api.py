@@ -1,0 +1,195 @@
+import asyncio
+import json
+from uuid import UUID, uuid4
+
+import pytest
+
+from tests.fakes import script
+
+pytestmark = pytest.mark.pg
+
+TIMEOUT = 20
+
+
+async def create(c, **kw):
+    body = {"topic": "AI video", "company": "streameye", "author": "Nick", **kw}
+    return await c.post("/api/articles", json=body)
+
+
+async def settle(deps, article_id):
+    await asyncio.wait_for(deps.manager.wait(UUID(article_id)), TIMEOUT)
+
+
+async def detail(c, aid):
+    return (await c.get(f"/api/articles/{aid}")).json()
+
+
+async def at_plan(c, deps, **kw):
+    r = await create(c, **kw)
+    assert r.status_code == 201
+    aid = r.json()["id"]
+    await settle(deps, aid)
+    return aid
+
+
+async def completed(c, deps, **kw):
+    aid = await at_plan(c, deps, **kw)
+    r = await c.post(f"/api/articles/{aid}/reply", json={"option": "approve"})
+    assert r.status_code == 202
+    await settle(deps, aid)
+    assert (await detail(c, aid))["article"]["status"] == "completed"
+    return aid
+
+
+async def test_create_runs_to_plan(make_client):
+    async with make_client(script()) as (c, deps):
+        r = await create(c)
+        assert r.status_code == 201
+        aid = r.json()["id"]
+        await settle(deps, aid)
+        d = await detail(c, aid)
+        assert d["article"]["status"] == "needs_input"
+        assert d["article"]["pending_interrupt"]["kind"] == "plan_approval"
+        assert d["messages"][-1]["options"][0]["id"] == "approve"
+
+
+async def test_create_validation(make_client):
+    async with make_client() as (c, _deps):
+        assert (await create(c, company="../secret")).status_code == 422
+        assert (await create(c, company="acme")).status_code == 422
+        assert (await create(c, topic="   ")).status_code == 422
+        assert (await create(c, topic="x" * 501)).status_code == 422
+        assert (await create(c, author="a" * 101)).status_code == 422
+        assert (await c.get("/api/articles")).json()["items"] == []
+
+
+async def test_create_needs_enabled_models(make_client):
+    from tests.fakes import ep
+
+    async with make_client(models={"think-a": ep("think-a", use_for=["thinking"])}) as (
+        c,
+        _deps,
+    ):
+        r = await create(c)
+        assert r.status_code == 422
+        assert (await c.get("/api/articles")).json()["items"] == []
+
+
+async def test_full_flow_and_export(make_client):
+    async with make_client(script()) as (c, deps):
+        aid = await completed(c, deps)
+        r = await c.get(f"/api/articles/{aid}/export.md")
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "text/markdown; charset=utf-8"
+        assert r.headers["content-disposition"] == 'attachment; filename="ai-video.md"'
+        assert r.text.startswith('---\ntitle: "AI video"\n')
+        assert r.text.endswith("ARTICLE\n")
+        assert '\nauthor: "Nick"\ncompany: "streameye"\n' in r.text
+        assert "\n---\n\nARTICLE" in r.text
+
+
+async def test_export_front_matter_is_json_encoded(make_client):
+    title = 'He said "hi": café'
+    async with make_client(script()) as (c, deps):
+        aid = await completed(c, deps, topic=title)
+        r = await c.get(f"/api/articles/{aid}/export.md")
+        assert r.status_code == 200
+        line = r.text.split("\n")[1]
+        assert line.startswith("title: ")
+        assert json.loads(line.removeprefix("title: ")) == title
+        assert "café" in line  # not \u-escaped
+        disp = r.headers["content-disposition"]
+        assert disp == 'attachment; filename="he-said-hi-caf.md"'
+        disp.encode("ascii")
+
+
+async def test_reply_rejects_bad_payloads(make_client):
+    async with make_client(script()) as (c, deps):
+        aid = await at_plan(c, deps)
+        n = len((await detail(c, aid))["messages"])
+        for body in ({"option": "nope"}, {}):
+            r = await c.post(f"/api/articles/{aid}/reply", json=body)
+            assert r.status_code == 422
+            assert isinstance(r.json()["detail"], str)
+            assert len((await detail(c, aid))["messages"]) == n
+        assert (
+            await c.post(f"/api/articles/{aid}/reply", json={"author": "a" * 101})
+        ).status_code == 422
+        r = await c.post(f"/api/articles/{aid}/reply", json={"option": "approve"})
+        assert r.status_code == 202
+        await settle(deps, aid)
+        # At finished, cancel is not an offered option.
+        d = await detail(c, aid)
+        assert d["article"]["pending_interrupt"]["kind"] == "finished"
+        n = len(d["messages"])
+        r = await c.post(f"/api/articles/{aid}/reply", json={"option": "cancel"})
+        assert r.status_code == 422
+        assert len((await detail(c, aid))["messages"]) == n
+
+
+async def test_reply_retry_cancel_conflicts(make_client):
+    async with make_client(script()) as (c, deps):
+        aid = await at_plan(c, deps)
+        r = await c.post(f"/api/articles/{aid}/retry")
+        assert r.status_code == 409 and isinstance(r.json()["detail"], str)
+        r = await c.post(f"/api/articles/{aid}/cancel")
+        assert r.status_code == 200 and r.json()["status"] == "cancelled"
+        r = await c.post(f"/api/articles/{aid}/reply", json={"option": "approve"})
+        assert r.status_code == 409
+        assert (await c.post(f"/api/articles/{aid}/cancel")).status_code == 409
+
+    async with make_client(script()) as (c, deps):
+        aid = await completed(c, deps)
+        r = await c.post(f"/api/articles/{aid}/cancel")
+        assert r.status_code == 409 and isinstance(r.json()["detail"], str)
+
+
+async def test_delete_article(make_client):
+    async with make_client(script()) as (c, deps):
+        aid = await at_plan(c, deps)
+        assert (await c.delete(f"/api/articles/{aid}")).status_code == 204
+        assert (await c.get(f"/api/articles/{aid}")).status_code == 404
+        assert (await c.delete(f"/api/articles/{aid}")).status_code == 404
+        ids = [i["id"] for i in (await c.get("/api/articles")).json()["items"]]
+        assert aid not in ids
+
+
+async def test_list_counters_and_404(make_client):
+    one = script()
+    two = script(
+        query_gen=one["query_gen"] * 2,
+        query_select=one["query_select"] * 2,
+        analyser=one["analyser"][:1] * 2,
+    )
+    async with make_client(two) as (c, deps):
+        a = await at_plan(c, deps, topic="Alpha topic")
+        await create(c, topic="Beta topic")
+        for aid in [i["id"] for i in (await c.get("/api/articles")).json()["items"]]:
+            await settle(deps, aid)
+        d = (await c.get("/api/articles")).json()
+        assert len(d["items"]) == 2 and d["counters"]["total"] == 2
+        assert d["counters"]["in_progress"] == 2
+        r = (await c.get("/api/articles", params={"q": "nomatch"})).json()
+        assert r["items"] == [] and r["counters"]["total"] == 2
+        r = (await c.get("/api/articles", params={"sort": "title_asc"})).json()
+        assert [i["title"] for i in r["items"]] == ["Alpha topic", "Beta topic"]
+        assert (
+            await c.get("/api/articles", params={"sort": "bogus"})
+        ).status_code == 422
+        missing = uuid4()
+        for method, path in (
+            ("GET", ""),
+            ("POST", "/reply"),
+            ("POST", "/retry"),
+            ("POST", "/cancel"),
+            ("DELETE", ""),
+            ("GET", "/export.md"),
+        ):
+            r = await c.request(
+                method,
+                f"/api/articles/{missing}{path}",
+                json={"option": "approve"} if path == "/reply" else None,
+            )
+            assert r.status_code == 404, (method, path)
+        assert (await c.get("/api/articles/not-a-uuid")).status_code == 422
+        assert (await c.get(f"/api/articles/{a}/export.md")).status_code == 409

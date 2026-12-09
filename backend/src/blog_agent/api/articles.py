@@ -1,0 +1,196 @@
+"""Article endpoints: list, create, read, reply, retry, cancel, delete, export."""
+
+import json
+import logging
+import re
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel, Field, StringConstraints
+
+from blog_agent.api.deps import Deps
+from blog_agent.db.models import (
+    Article,
+    ArticleSummary,
+    ChatMessage,
+    Counters,
+    Sort,
+)
+from blog_agent.graph.hitl import HumanReply
+from blog_agent.llm.registry import ModelChoice, RegistryError
+from blog_agent.runs.manager import BadReply, Conflict
+from blog_agent.runs.settings import check_models, settings_from_data
+
+log = logging.getLogger(__name__)
+
+router = APIRouter()
+
+Stripped = StringConstraints(strip_whitespace=True)
+
+
+class NewArticle(BaseModel):
+    topic: Annotated[str, Stripped, Field(min_length=1, max_length=500)]
+    company: str
+    author: Annotated[str, Stripped, Field(max_length=100)] = ""
+
+
+class Reply(BaseModel):
+    option: str | None = None
+    text: str | None = None
+    author: Annotated[str | None, Field(max_length=100)] = None
+
+
+class ArticleList(BaseModel):
+    items: list[ArticleSummary]
+    counters: Counters
+
+
+class ArticleDetail(BaseModel):
+    article: Article
+    messages: list[ChatMessage]
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="No such article")
+
+
+async def _article(deps: Deps, article_id: UUID) -> Article:
+    article = await deps.repo.get_article(article_id)
+    if article is None:
+        raise _not_found()
+    return article
+
+
+@router.get("/articles")
+async def list_articles(
+    deps: Deps,
+    q: str | None = None,
+    sort: Annotated[Sort, Query()] = "date_desc",
+) -> ArticleList:
+    return ArticleList(
+        items=await deps.repo.list_articles(q, sort),
+        counters=await deps.repo.counters(),
+    )
+
+
+@router.post("/articles", status_code=201)
+async def create_article(body: NewArticle, deps: Deps) -> Article:
+    if body.company not in deps.tone.companies():
+        raise HTTPException(status_code=422, detail="Unknown company")
+    try:
+        settings = settings_from_data(await deps.repo.load_settings_data(), deps.models)
+        check_models(settings, deps.models)
+    except (ValueError, RegistryError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    article = await deps.repo.create_article(
+        body.topic,
+        body.company,
+        body.author,
+        ModelChoice(settings.thinking_model, settings.fast_model),
+    )
+    try:
+        await deps.manager.start(article.id)
+    except Conflict:  # not expected for a new id; the article exists, so return it
+        log.warning("start refused for a new article %s", article.id)
+    return article
+
+
+@router.get("/articles/{article_id}")
+async def get_article(article_id: UUID, deps: Deps) -> ArticleDetail:
+    article = await _article(deps, article_id)
+    return ArticleDetail(article=article, messages=await deps.repo.messages(article_id))
+
+
+@router.post("/articles/{article_id}/reply", status_code=202)
+async def reply(article_id: UUID, body: Reply, deps: Deps) -> Article:
+    await _article(deps, article_id)
+    payload: HumanReply = {
+        "option": body.option,
+        "text": body.text,
+        "author": body.author,
+    }
+    try:
+        return await deps.manager.reply(article_id, payload)
+    except KeyError:
+        raise _not_found() from None
+    except BadReply as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Conflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/articles/{article_id}/retry", status_code=202)
+async def retry(article_id: UUID, deps: Deps) -> Article:
+    await _article(deps, article_id)
+    try:
+        return await deps.manager.retry(article_id)
+    except KeyError:
+        raise _not_found() from None
+    except Conflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/articles/{article_id}/cancel")
+async def cancel(article_id: UUID, deps: Deps) -> Article:
+    await _article(deps, article_id)
+    try:
+        return await deps.manager.cancel(article_id)
+    except KeyError:
+        raise _not_found() from None
+    except Conflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.delete("/articles/{article_id}", status_code=204)
+async def delete_article(article_id: UUID, deps: Deps) -> Response:
+    await _article(deps, article_id)
+    try:
+        await deps.manager.delete(article_id)
+    except KeyError:
+        raise _not_found() from None
+    except Conflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return Response(status_code=204)
+
+
+def _slug(title: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:80].strip("-")
+    return slug or "article"
+
+
+def _q(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+@router.get(
+    "/articles/{article_id}/export.md",
+    response_class=Response,
+    responses={200: {"content": {"text/markdown": {}}}},
+)
+async def export_markdown(article_id: UUID, deps: Deps) -> Response:
+    a = await _article(deps, article_id)
+    if not a.article_md:
+        raise HTTPException(status_code=409, detail="The article has no text yet")
+    date = (a.completed_at or a.created_at).strftime("%Y-%m-%d")
+    lines = [
+        "---",
+        f"title: {_q(a.title)}",
+        f"date: {_q(date)}",
+        f"author: {_q(a.author)}",
+        f"company: {_q(a.company)}",
+        f"words: {a.word_count}",
+    ]
+    urls = [s["url"] for s in a.sources if s.get("url")]
+    if urls:
+        lines.append("sources:")
+        lines.extend(f"  - {_q(u)}" for u in urls)
+    lines += ["---", "", a.article_md]
+    body = "\n".join(lines)
+    if not body.endswith("\n"):
+        body += "\n"
+    return Response(
+        content=body,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{_slug(a.title)}.md"'},
+    )
