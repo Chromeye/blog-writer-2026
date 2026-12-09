@@ -67,3 +67,57 @@ async def pool():
                 "TRUNCATE articles, chat_messages, settings, llm_calls RESTART IDENTITY CASCADE"
             )
         yield p
+
+
+@pytest_asyncio.fixture
+async def graph(pool):
+    """The app graph on a Postgres checkpointer that shares the test pool."""
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    from blog_agent.graph.build import build_graph
+
+    saver = AsyncPostgresSaver(pool)
+    await saver.setup()
+    return build_graph(saver)
+
+
+@pytest_asyncio.fixture
+async def make_manager(pool, graph):
+    """Factory: `make_manager(llm_script, *, llm=None, search=None, max_concurrent=2,
+    models=None)` -> `(manager, repo, bus)`.
+
+    One FakeLLM (or `llm`) and one search fake per manager, shared by every run of
+    it, so a resumed run continues the script instead of replaying it. Every manager
+    is shut down at teardown, before the pool closes.
+    """
+    from blog_agent.db.repo import Repo
+    from blog_agent.llm.registry import RegistryError
+    from blog_agent.runs.events import EventBus
+    from blog_agent.runs.manager import RunManager
+    from tests.fakes import FakeLLM, FakeSearch, ep, good_hit, make_ctx
+
+    managers = []
+
+    def make(llm_script=None, *, llm=None, search=None, max_concurrent=2, models=None):
+        if models is None:
+            models = {
+                "think-a": ep("think-a", use_for=["thinking"]),
+                "fast-a": ep("fast-a", use_for=["fast"]),
+            }
+        the_llm = llm if llm is not None else FakeLLM(llm_script or {})
+        the_search = search if search is not None else FakeSearch([[good_hit()]])
+
+        def context_for(params, choice):
+            for model_id in (choice.thinking_model, choice.fast_model):
+                if model_id not in models:
+                    raise RegistryError(f"unknown model: {model_id}")
+            return make_ctx(params=params, llm=the_llm, search=the_search)
+
+        repo, bus = Repo(pool), EventBus()
+        manager = RunManager(graph, repo, bus, context_for, models, max_concurrent)
+        managers.append(manager)
+        return manager, repo, bus
+
+    yield make
+    for manager in managers:
+        await manager.shutdown()

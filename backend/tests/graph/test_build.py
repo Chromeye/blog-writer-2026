@@ -22,63 +22,26 @@ from blog_agent.graph.hitl import (
     question,
 )
 from blog_agent.graph.nodes.main import appraiser, finished, main_gate_handlers
-from blog_agent.graph.prompts import (
-    ArticlePlan,
-    DocAnalysis,
-    QuerySelection,
-    ResearchQueries,
-    RoutedReply,
-)
+from blog_agent.graph.prompts import DocAnalysis, RoutedReply
 from blog_agent.persistence import open_checkpointer
-from tests.fakes import FakeLLM, FakeSearch, make_ctx, make_hit, ok
+from tests.fakes import (
+    WRITE_VERDICT,
+    FakeLLM,
+    FakeSearch,
+    FlakySearch,
+    asks,
+    gen,
+    good_hit,
+    make_ctx,
+    make_hit,
+    ok,
+    plan,
+    script,
+    sel,
+)
 
 TOPIC = "AI video"
 INPUT = {"user_topic": TOPIC, "company": "streameye"}
-
-
-def article(word: str, lines: int = 30) -> str:
-    """Text that survives clean_text and is long enough for is_bad."""
-    return "\n".join(
-        f"The {word} report sentence number {i} carries several useful words."
-        for i in range(lines)
-    )
-
-
-def good_hit(url: str = "https://a.example/1"):
-    return make_hit(url, 0.9, raw=article("tavily"))
-
-
-def gen(*queries):
-    return ok(parsed=ResearchQueries(queries=list(queries)))
-
-
-def sel(*queries):
-    return ok(parsed=QuerySelection(has_relevant_queries=True, queries=list(queries)))
-
-
-def plan(text: str = "PLAN"):
-    return ok(parsed=ArticlePlan(has_enough_material=True, plan=text))
-
-
-def asks(*questions):
-    return ok(parsed=ArticlePlan(has_enough_material=False, questions=list(questions)))
-
-
-WRITE_VERDICT = ok(parsed=DocAnalysis(verdict="write"))
-
-
-def script(**extra) -> dict:
-    """A full happy path: research, plan, write verdict, article, validator pass."""
-    s = {
-        "query_gen": [gen("q")] * 3,
-        "query_select": [sel("s")],
-        "analyser": [plan(), WRITE_VERDICT],
-        "writer": [ok("ARTICLE")],
-        "validator": [ok("_PASS_")],
-    }
-    for role, items in extra.items():
-        s[role] = items
-    return s
 
 
 def ctx_for(llm_script: dict, hits=None, **kw):
@@ -389,20 +352,6 @@ async def test_history_not_duplicated_across_subgraphs():
         "add a pricing section",
         "Approve plan",
     ]
-
-
-class FlakySearch(FakeSearch):
-    """Raises a code error on the first call, then behaves."""
-
-    def __init__(self, hits_per_call):
-        super().__init__(hits_per_call)
-        self.failed = False
-
-    async def search(self, queries, *, max_results, topic="news"):
-        if not self.failed:
-            self.failed = True
-            raise ValueError("boom")
-        return await super().search(queries, max_results=max_results, topic=topic)
 
 
 async def test_invariant_failure_then_retry_from_checkpoint():

@@ -1,5 +1,6 @@
 """Shared test fakes. Import as `from tests.fakes import ...`."""
 
+import asyncio
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -7,6 +8,13 @@ from typing import Literal
 from pydantic import BaseModel
 
 from blog_agent.graph.context import RunContext, RunParams
+from blog_agent.graph.progress import report
+from blog_agent.graph.prompts import (
+    ArticlePlan,
+    DocAnalysis,
+    QuerySelection,
+    ResearchQueries,
+)
 from blog_agent.graph.state import ChatTurn
 from blog_agent.llm.registry import ModelEntry
 from blog_agent.llm.types import LLMResult, Message, Role
@@ -160,3 +168,113 @@ def make_ctx(**overrides: object) -> RunContext:
     }
     fields.update(overrides)
     return RunContext(**fields)  # type: ignore[arg-type]
+
+
+class UsageLLM(FakeLLM):
+    """A FakeLLM that reports token usage for every call, as LLMClient does."""
+
+    async def call(
+        self,
+        role: Role,
+        messages: list[Message],
+        *,
+        schema: type[BaseModel] | None = None,
+        thinking: bool | None = None,
+    ) -> LLMResult:
+        report(
+            "llm_usage", role=role, model="think-a", input_tokens=100, output_tokens=10
+        )
+        return await super().call(role, messages, schema=schema, thinking=thinking)
+
+
+class BlockingSearch(FakeSearch):
+    """A FakeSearch whose calls wait until `release` is set.
+
+    `entered` is set when a call starts waiting; `entries` counts those calls.
+    """
+
+    def __init__(self, hits_per_call: list[list[SearchHit]]) -> None:
+        super().__init__(hits_per_call)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.entries = 0
+
+    async def search(
+        self,
+        queries: list[str],
+        *,
+        max_results: int,
+        topic: Literal["general", "news"] = "news",
+    ) -> list[SearchHit]:
+        self.entries += 1
+        self.entered.set()
+        await self.release.wait()
+        return await super().search(queries, max_results=max_results, topic=topic)
+
+
+class FlakySearch(FakeSearch):
+    """Raises a code error on the first call, then behaves."""
+
+    def __init__(self, hits_per_call: list[list[SearchHit]]) -> None:
+        super().__init__(hits_per_call)
+        self.failed = False
+
+    async def search(
+        self,
+        queries: list[str],
+        *,
+        max_results: int,
+        topic: Literal["general", "news"] = "news",
+    ) -> list[SearchHit]:
+        if not self.failed:
+            self.failed = True
+            raise ValueError("boom")
+        return await super().search(queries, max_results=max_results, topic=topic)
+
+
+# --- a scripted graph run ------------------------------------------------------------
+
+
+def article(word: str, lines: int = 30) -> str:
+    """Text that survives clean_text and is long enough for is_bad."""
+    return "\n".join(
+        f"The {word} report sentence number {i} carries several useful words."
+        for i in range(lines)
+    )
+
+
+def good_hit(url: str = "https://a.example/1") -> SearchHit:
+    return make_hit(url, 0.9, raw=article("tavily"))
+
+
+def gen(*queries: str) -> LLMResult:
+    return ok(parsed=ResearchQueries(queries=list(queries)))
+
+
+def sel(*queries: str) -> LLMResult:
+    return ok(parsed=QuerySelection(has_relevant_queries=True, queries=list(queries)))
+
+
+def plan(text: str = "PLAN") -> LLMResult:
+    return ok(parsed=ArticlePlan(has_enough_material=True, plan=text))
+
+
+def asks(*questions: str) -> LLMResult:
+    return ok(parsed=ArticlePlan(has_enough_material=False, questions=list(questions)))
+
+
+WRITE_VERDICT = ok(parsed=DocAnalysis(verdict="write"))
+
+
+def script(**extra: list) -> dict:
+    """A full happy path: research, plan, write verdict, article, validator pass."""
+    s = {
+        "query_gen": [gen("q")] * 3,
+        "query_select": [sel("s")],
+        "analyser": [plan(), WRITE_VERDICT],
+        "writer": [ok("ARTICLE")],
+        "validator": [ok("_PASS_")],
+    }
+    for role, items in extra.items():
+        s[role] = items
+    return s

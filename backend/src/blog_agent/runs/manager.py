@@ -1,0 +1,395 @@
+"""Run manager: one asyncio task per running article.
+
+A run streams the graph and copies what the UI needs into the article's row, the chat
+and the event bus. HTTP handlers call the manager and return; they never run the graph.
+"""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from typing import Any
+from uuid import UUID
+
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import StateSnapshot
+
+from blog_agent.db.models import Article, ChatMessage
+from blog_agent.db.repo import Repo
+from blog_agent.graph.context import RunContext, RunParams
+from blog_agent.graph.hitl import RunCancelled
+from blog_agent.llm.registry import ModelChoice, ModelEntry, call_cost
+from blog_agent.llm.types import Usage
+from blog_agent.runs.events import EventBus
+from blog_agent.runs.settings import run_params, settings_from_data
+from blog_agent.runs.stages import (
+    EVENT_STAGE,
+    STAGES,
+    has_failed_task,
+    merged_values,
+    progress_text,
+    snapshot_stage,
+    stage_for_node,
+    stage_for_question,
+)
+from blog_agent.runs.sync import (
+    fields_from_update,
+    fields_from_values,
+    status_for_stage,
+)
+
+log = logging.getLogger(__name__)
+
+ContextFactory = Callable[[RunParams, ModelChoice], RunContext]
+
+NO_RESULT = "The run ended without a result"
+INTERRUPTED = "Interrupted by a server restart"
+CANCELLED = "Cancelled."
+
+
+class Conflict(Exception):
+    """The request doesn't fit the article's state (the API turns it into 409)."""
+
+
+@dataclass
+class _Run:
+    id: UUID
+    article: Article | None = None  # the row as last written or read by this run
+
+
+def _config(article_id: UUID) -> dict:
+    return {"configurable": {"thread_id": str(article_id)}}
+
+
+def _stage_fields(article: Article, stage: int) -> dict[str, Any]:
+    fields: dict[str, Any] = {"stage": stage}
+    status = status_for_stage(stage, editing=article.edit_round > 0)
+    if status is not None:
+        fields["status"] = status
+    return fields
+
+
+def _check_cancellable(article: Article) -> None:
+    if article.status == "cancelled":
+        raise Conflict("The article is already cancelled")
+    if article.completed_at is not None:
+        raise Conflict("A completed article cannot be cancelled")
+
+
+class RunManager:
+    def __init__(
+        self,
+        graph: CompiledStateGraph,
+        repo: Repo,
+        bus: EventBus,
+        context_for: ContextFactory,
+        models: dict[str, ModelEntry],
+        max_concurrent: int,
+    ) -> None:
+        self._graph = graph
+        self._repo = repo
+        self._bus = bus
+        self._context_for = context_for
+        self._models = models
+        self._slots = asyncio.Semaphore(max_concurrent)
+        self._tasks: dict[UUID, asyncio.Task[None]] = {}
+        # Articles a request is working on; reserved before the request's first await.
+        self._busy: set[UUID] = set()
+        # Why a task was cancelled. Neither: the server is stopping.
+        self._deleting: set[UUID] = set()
+        self._cancelling: set[UUID] = set()
+
+    # --- public ----------------------------------------------------------------------
+
+    async def start(self, article_id: UUID) -> None:
+        """Schedule the article's first run (from its topic)."""
+        if self.is_running(article_id):
+            raise Conflict("The article is already running")
+        self._reserve(article_id)
+        try:
+            article = await self._repo.get_article(article_id)
+            if article is None:
+                raise KeyError(article_id)
+            self._schedule(
+                article_id, {"user_topic": article.topic, "company": article.company}
+            )
+        finally:
+            self._busy.discard(article_id)
+
+    async def cancel(self, article_id: UUID) -> Article:
+        self._reserve(article_id)
+        # Taken before the first await: while reserved no new task can start, so if
+        # there is none now, nothing else writes the row until we are done.
+        task = self._tasks.get(article_id)
+        try:
+            article = await self._repo.get_article(article_id)
+            if article is None:
+                raise KeyError(article_id)
+            _check_cancellable(article)
+            if task is not None:
+                self._cancelling.add(article_id)
+                task.cancel()
+                await asyncio.wait({task})
+                article = await self._repo.get_article(article_id)
+                if article is None:
+                    raise KeyError(article_id)
+                if article.status == "cancelled":
+                    return article
+                # The run ended before the cancel reached it (or never started).
+                _check_cancellable(article)
+            return await self._mark_cancelled(article_id)
+        finally:
+            self._release(article_id, task)
+
+    async def delete(self, article_id: UUID) -> None:
+        """Stop the article's run if any, then remove its thread, row and chat."""
+        self._reserve(article_id)
+        task = self._tasks.get(article_id)
+        try:
+            if await self._repo.get_article(article_id) is None:
+                raise KeyError(article_id)
+            if task is not None:
+                self._deleting.add(article_id)
+                task.cancel()
+                await asyncio.wait({task})
+            await self._graph.checkpointer.adelete_thread(str(article_id))
+            await self._repo.delete_article(article_id)
+            self._bus.publish(article_id, "deleted", {})
+        finally:
+            self._release(article_id, task)
+
+    def is_running(self, article_id: UUID) -> bool:
+        task = self._tasks.get(article_id)
+        return task is not None and not task.done()
+
+    async def wait(self, article_id: UUID) -> None:
+        """Wait for the article's task to end, if it has one (tests and shutdown)."""
+        task = self._tasks.get(article_id)
+        if task is not None:
+            await asyncio.wait({task})
+
+    async def shutdown(self) -> None:
+        """Cancel every run (they end `failed`, "Interrupted by a server restart")."""
+        tasks = [t for t in self._tasks.values() if not t.done()]
+        for task in tasks:
+            # A task already being cancelled (user cancel, delete) is left alone: a
+            # second cancel would interrupt its bookkeeping.
+            if not task.cancelling():
+                task.cancel()
+        if tasks:
+            await asyncio.wait(tasks)
+
+    # --- tasks -----------------------------------------------------------------------
+
+    def _reserve(self, article_id: UUID) -> None:
+        if article_id in self._busy:
+            raise Conflict("Another request is working on this article")
+        self._busy.add(article_id)
+
+    def _release(self, article_id: UUID, task: asyncio.Task[None] | None) -> None:
+        self._busy.discard(article_id)
+        # If the caller was itself cancelled while waiting, the task may still be
+        # ending; it clears these itself when done (`_forget`).
+        if task is None or task.done():
+            self._cancelling.discard(article_id)
+            self._deleting.discard(article_id)
+
+    def _schedule(self, article_id: UUID, graph_input: Any) -> None:
+        if self.is_running(article_id):
+            raise Conflict("The article is already running")
+        task = asyncio.create_task(
+            self._run(article_id, graph_input), name=f"article-run-{article_id}"
+        )
+        self._tasks[article_id] = task
+        # A callback, not a `finally` in `_run`: it also runs for a task cancelled
+        # before it started, and it runs before any `wait()` caller resumes.
+        task.add_done_callback(partial(self._forget, article_id))
+
+    def _forget(self, article_id: UUID, task: asyncio.Task[None]) -> None:
+        if self._tasks.get(article_id) is task:
+            del self._tasks[article_id]
+        if article_id not in self._busy:
+            self._cancelling.discard(article_id)
+            self._deleting.discard(article_id)
+
+    async def _run(self, article_id: UUID, graph_input: Any) -> None:
+        """The body of each task. Never raises, except CancelledError."""
+        run = _Run(article_id)
+        try:
+            await self._drive(run, graph_input)
+        except asyncio.CancelledError:
+            # Plain awaits: nothing calls cancel() twice on a task (requests reserve
+            # the article; shutdown skips tasks already being cancelled).
+            await self._record_end(run, self._on_task_cancelled(run))
+            raise
+        except RunCancelled:  # the human picked Cancel at a gate
+            await self._record_end(run, self._mark_cancelled(article_id))
+        except Exception as exc:
+            log.exception("The run for article %s failed", article_id)
+            await self._record_end(run, self._fail(run, str(exc) or type(exc).__name__))
+
+    async def _record_end(self, run: _Run, bookkeeping: Any) -> None:
+        try:
+            await bookkeeping
+        except Exception:
+            log.exception("Could not record how the run for article %s ended", run.id)
+
+    async def _on_task_cancelled(self, run: _Run) -> None:
+        if run.id in self._deleting:
+            return  # the row is about to go: write nothing
+        if run.id in self._cancelling:
+            await self._mark_cancelled(run.id)
+        else:
+            await self._fail(run, INTERRUPTED)
+
+    async def _drive(self, run: _Run, graph_input: Any) -> None:
+        run.article = await self._repo.get_article(run.id)
+        if run.article is None:
+            return
+        if self._slots.locked():
+            await self._write(run, {"status": "queued"})
+        async with self._slots:
+            if run.article.status == "queued":
+                stage_status = status_for_stage(
+                    run.article.stage, editing=run.article.edit_round > 0
+                )
+                await self._write(run, {"status": stage_status or "researching"})
+            data = await self._repo.load_settings_data()
+            params = run_params(settings_from_data(data, self._models))
+            choice = ModelChoice(run.article.thinking_model, run.article.fast_model)
+            ctx = self._context_for(params, choice)
+            await self._stream(run, ctx, graph_input)
+            await self._settle(run)
+
+    async def _stream(self, run: _Run, ctx: RunContext, graph_input: Any) -> None:
+        async for _ns, mode, chunk in self._graph.astream(
+            graph_input,
+            _config(run.id),
+            context=ctx,
+            stream_mode=["updates", "custom"],
+            subgraphs=True,
+        ):
+            if mode == "custom":
+                await self._on_event(run, chunk)
+            elif isinstance(chunk, dict):
+                for node, update in chunk.items():
+                    if node == "__interrupt__":
+                        continue
+                    fields = fields_from_update(update)
+                    stage = stage_for_node(node)
+                    if stage is not None:
+                        fields.update(_stage_fields(run.article, stage))
+                    await self._write(run, fields)
+
+    async def _on_event(self, run: _Run, event: Any) -> None:
+        if not isinstance(event, dict):
+            return
+        kind = event.get("kind")
+        if kind == "llm_usage":
+            await self._record_usage(run, event)
+            return
+        text = progress_text(event)
+        if text is None:
+            return
+        fields: dict[str, Any] = {"progress_note": text}
+        stage = EVENT_STAGE.get(kind)
+        if stage is not None:
+            fields.update(_stage_fields(run.article, stage))
+        await self._write(run, fields)
+        self._bus.publish(run.id, "progress", {"text": text})
+
+    async def _record_usage(self, run: _Run, event: dict) -> None:
+        model = event["model"]
+        usage = Usage(int(event["input_tokens"]), int(event["output_tokens"]))
+        entry = self._models.get(model)
+        cost = call_cost(entry, usage) if entry is not None else 0.0
+        await self._repo.add_llm_call(
+            run.id,
+            event["role"],
+            model,
+            usage.input_tokens,
+            usage.output_tokens,
+            cost,
+        )
+        article = await self._repo.get_article(run.id)
+        if article is not None:
+            run.article = article
+            self._publish(article)
+
+    async def _settle(self, run: _Run) -> None:
+        """After the stream: copy the final state; ask the human, or fail."""
+        snap = await self._graph.aget_state(_config(run.id), subgraphs=True)
+        fields = fields_from_values(merged_values(snap))
+        if not snap.interrupts or has_failed_task(snap):
+            await self._write(run, fields)
+            await self._fail(run, NO_RESULT, snap)
+            return
+        q = snap.interrupts[0].value
+        fields.update(
+            pending_interrupt=q, stage=stage_for_question(q), progress_note=""
+        )
+        if q["kind"] == "finished":
+            fields.update(status="completed", completed_at=datetime.now(UTC))
+        else:
+            fields["status"] = "needs_input"
+        await self._write(run, fields)
+        await self._say(run.id, "agent", q["message"], options=q["options"])
+
+    async def _fail(
+        self, run: _Run, error: str, snap: StateSnapshot | None = None
+    ) -> None:
+        if run.article is None:
+            run.article = await self._repo.get_article(run.id)
+            if run.article is None:
+                return
+        stage = None
+        try:
+            if snap is None:
+                snap = await self._graph.aget_state(_config(run.id), subgraphs=True)
+            stage = snapshot_stage(snap)
+        except Exception:
+            log.exception("Could not read the state of article %s", run.id)
+        stage = stage or run.article.stage
+        await self._write(
+            run,
+            {
+                "status": "failed",
+                "failed_stage": stage,
+                "error": error,
+                "pending_interrupt": None,
+            },
+        )
+        await self._say(run.id, "system", f"Failed at {STAGES[stage - 1]}: {error}")
+
+    async def _mark_cancelled(self, article_id: UUID) -> Article:
+        article = await self._update(
+            article_id, status="cancelled", pending_interrupt=None
+        )
+        await self._say(article_id, "system", CANCELLED)
+        return article
+
+    # --- writes: every article change and chat message goes through these -----------
+
+    async def _write(self, run: _Run, fields: dict[str, Any]) -> None:
+        """Update the run's article with the fields that differ from its last row."""
+        assert run.article is not None
+        changes = {k: v for k, v in fields.items() if getattr(run.article, k) != v}
+        if changes:
+            run.article = await self._update(run.id, **changes)
+
+    async def _update(self, article_id: UUID, **fields: Any) -> Article:
+        article = await self._repo.update_article(article_id, **fields)
+        self._publish(article)
+        return article
+
+    def _publish(self, article: Article) -> None:
+        self._bus.publish(article.id, "article", article.model_dump(mode="json"))
+
+    async def _say(
+        self, article_id: UUID, role: str, text: str, **kw: Any
+    ) -> ChatMessage:
+        message = await self._repo.add_message(article_id, role, text, **kw)
+        self._bus.publish(article_id, "chat", message.model_dump(mode="json"))
+        return message
