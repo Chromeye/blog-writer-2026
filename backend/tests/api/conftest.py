@@ -62,3 +62,15 @@ def make_client(make_deps):
                 yield client, deps
 
     return make
+
+
+@pytest_asyncio.fixture
+async def deps_with_article(make_deps):
+    """`(deps, article_id)`: one created, not started, article."""
+    from blog_agent.llm.registry import ModelChoice
+
+    deps = make_deps()
+    article = await deps.repo.create_article(
+        "AI video", "streameye", "Nick", ModelChoice("think-a", "fast-a")
+    )
+    return deps, article.id
