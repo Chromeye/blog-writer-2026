@@ -14,7 +14,7 @@
 1. ~~Graph package + CLI~~ (built 2026-12-08).
 2. **This plan:** API, app tables, run manager, SSE, restart recovery.
 3. Next.js UI (DESIGN.md screens), generated from this plan's OpenAPI.
-4. Deployment (local full-stack profile with Caddy; office host).
+4. Deployment (local full-stack profile with Caddy; office host). Hint: the api service's compose `command` must contain `--workers 1 --timeout-graceful-shutdown 3` (an open SSE stream otherwise blocks uvicorn's shutdown, so `manager.shutdown()` never runs).
 
 ### Changes from the technical design (items 1 and 2 confirmed by the owner 2026-12-09; the rest to confirm in review)
 
@@ -25,6 +25,7 @@
 5. **Companies come from the tone-sample folders** (sub-folders of `TONE_SAMPLES_DIR` except `default`), served by `GET /api/companies`. They are not a Settings field. The company list and the path-traversal guard then share one source.
 6. **Create takes `topic`** (the form's single text field, design §8 "Title vs topic"), not `title`.
 7. **Health checks the database only.** Reaching the model servers is not checked in Phase 1.
+7a. **Cancel at a pending question** marks the row cancelled without resuming the graph with `cancel` (design §9). That is fine because cancelled is terminal: the thread is never resumed.
 
 ### Added by the owner (2026-12-09)
 

@@ -7,11 +7,12 @@ FastAPI app that runs the article graph in-process. Source: `backend/src/blog_ag
 Needs Postgres up (`docker compose -f deploy/docker-compose.yml up -d db`) and a filled `.env` (see `.env.example`).
 
 ```sh
-cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --workers 1
+cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --workers 1 --timeout-graceful-shutdown 3
 ```
 
 - **Single worker only.** Runs, the event bus and the run slots live in one process; a second worker would not see the first one's runs.
-- **`--reload` restarts the process.** An article that is running at that moment ends as failed with "Interrupted by a server restart" and needs Retry (`POST .../retry`). Stop editing code while a long run is going, or run without `--reload`.
+- **`--timeout-graceful-shutdown 3` is needed.** Without it uvicorn waits for open connections, and an open SSE stream never closes, so the shutdown hook that stops the runs would not run until the browser tab is closed. With it, streams are cut after 3 seconds. Keep it in the compose `command` too.
+- **`--reload` restarts the process.** On a file change uvicorn stops the server (open streams are cut after those 3 seconds, then the runs are stopped) and starts it again. An article that is running at that moment ends as failed with "Interrupted by a server restart" and needs Retry (`POST .../retry`). Stop editing code while a long run is going, or run without `--reload`.
 - The `app` object is built lazily on first access (uvicorn's import). The `.env` is loaded then, not when the module is imported, so importing `blog_agent.api.app` (tests, tooling) has no side effects.
 - `APP_ENV` is `dev` or `prod` and defaults to `dev`. In `dev` CORS allows `http://localhost:3000` only (for `next dev`); in `prod` CORS is off (the reverse proxy serves UI and API on one origin). Any other value fails startup.
 - `MAX_CONCURRENT_RUNS` (default 2) limits runs using the models at once; further articles show `queued`.
@@ -30,7 +31,7 @@ All paths are under `/api`.
 | `GET /models` | 200 enabled models (`id`, `label`, `local`, `use_for`) | |
 | `GET /companies` | 200 list of company names (tone-sample folders) | |
 | `GET /settings` | 200 | |
-| `PUT /settings` | 200 saved settings | 422 (`detail` is a string for the model check, a list for field validation) |
+| `PUT /settings` | 200 saved settings | 422 (`detail` is a list, as for field validation) |
 | `POST /settings/reset` | 200 default settings | |
 | `GET /usage?month=YYYY-MM` | 200 month totals and per-model rows (default: current UTC month) | 422 bad month |
 | `GET /articles?q=&sort=` | 200 `{items, counters}`; `sort` is `date_desc` (default), `date_asc`, `title_asc`, `title_desc` | 422 bad sort |
@@ -40,8 +41,10 @@ All paths are under `/api`.
 | `POST /articles/{id}/retry` | 202 the article, queued again | 404; 409 not failed, or already running |
 | `POST /articles/{id}/cancel` | 200 the cancelled article | 404; 409 already cancelled or completed (`completed_at` set) |
 | `DELETE /articles/{id}` | 204 (stops the run, removes thread, row and chat) | 404; 409 another request is working on it |
-| `GET /articles/{id}/export.md` | 200 Markdown with front matter, as an attachment | 404; 409 no article text yet |
+| `GET /articles/{id}/export.md` | 200 Markdown with front matter, as an attachment (`filename` is ASCII, `filename*` keeps a non-ASCII title) | 404; 409 no article text yet |
 | `GET /articles/{id}/events` | 200 `text/event-stream` | 404 |
+
+All 422 responses share FastAPI's shape: `detail` is a list of `{loc, msg, type}`. The 404 and 409 responses have a string `detail`.
 
 A reply body is `{"option": "<option id>", "text": "...", "author": "..."}`: `option` or `text` (or both) is required; `text` is at most 10 000 characters. Free text with no option is feedback. Options come from the article's `pending_interrupt.options`; an option marked `needs_text` also needs `text`.
 
@@ -56,6 +59,8 @@ A reply body is `{"option": "<option id>", "text": "...", "author": "..."}`: `op
 | `chat` | One new chat message. |
 | `progress` | `{"text": "..."}`: one progress line. |
 | `deleted` | `{}`: the article is gone; the stream ends. |
+
+A chat message published while the snapshot is being read can arrive twice, once inside the snapshot and once as a `chat` event. Dedupe chat messages by `id`.
 
 Every 15 seconds without events the server sends the comment `: ping`. If a client falls 256 events behind, the oldest events are dropped; reconnect to get a fresh `snapshot`.
 
