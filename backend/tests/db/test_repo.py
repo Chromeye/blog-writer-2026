@@ -1,3 +1,4 @@
+import os
 from datetime import UTC, datetime
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from blog_agent.db.models import Counters
 from blog_agent.db.repo import Repo
 from blog_agent.llm.registry import ModelChoice
+from blog_agent.persistence import open_pool
 
 pytestmark = pytest.mark.pg
 
@@ -172,6 +174,10 @@ async def test_fail_interrupted(pool):
             pending_interrupt={"kind": "x"} if status == "queued" else None,
         )
         ids[status] = a.id
+    before = {}
+    for status in other:
+        a = await repo.get_article(ids[status])
+        before[status] = (a.error, a.failed_stage)
     assert await repo.fail_interrupted() == 5
     for status in live:
         a = await repo.get_article(ids[status])
@@ -180,4 +186,53 @@ async def test_fail_interrupted(pool):
         assert a.failed_stage == a.stage
         assert a.pending_interrupt is None
     for status in other:
-        assert (await repo.get_article(ids[status])).status == status
+        a = await repo.get_article(ids[status])
+        assert a.status == status
+        assert (a.error, a.failed_stage) == before[status]
+
+
+async def _set_created_at(pool, instant):
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE llm_calls SET created_at = %s", (instant,))
+
+
+async def test_usage_month_boundaries_utc(pool):
+    repo = Repo(pool)
+    a = await repo.create_article("t", "c", "", CHOICE)
+    await repo.add_llm_call(a.id, "writer", "think-a", 10, 2, 0.5)
+    await _set_created_at(pool, datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC))
+    assert len(await repo.usage_for_month(2026, 12)) == 1
+    assert await repo.usage_for_month(2027, 1) == []
+    await _set_created_at(pool, datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC))
+    assert await repo.usage_for_month(2026, 12) == []
+    assert len(await repo.usage_for_month(2027, 1)) == 1
+
+
+async def test_usage_ordered_by_cost_desc(pool):
+    repo = Repo(pool)
+    a = await repo.create_article("t", "c", "", CHOICE)
+    await repo.add_llm_call(a.id, "router", "cheap", 10, 1, 0.01)
+    await repo.add_llm_call(a.id, "writer", "pricey", 10, 1, 0.50)
+    await repo.add_llm_call(a.id, "writer", "pricey", 10, 1, 0.25)
+    now = datetime.now(UTC)
+    usage = await repo.usage_for_month(now.year, now.month)
+    assert [u.model_id for u in usage] == ["pricey", "cheap"]
+    assert usage[0].calls == 2 and usage[0].cost_usd == pytest.approx(0.75)
+
+
+async def test_usage_month_independent_of_session_timezone(pool):
+    repo = Repo(pool)
+    a = await repo.create_article("t", "c", "", CHOICE)
+    await repo.add_llm_call(a.id, "writer", "think-a", 10, 2, 0.5)
+    # 23:30 UTC on 31 March is 01:30 on 1 April in Berlin (DST): a bound computed in
+    # session time would misplace it.
+    await _set_created_at(pool, datetime(2026, 3, 31, 23, 30, tzinfo=UTC))
+    # One-connection pool, so the SET applies to the connection the repo uses.
+    async with open_pool(os.environ["TEST_DATABASE_URL"], max_size=1) as berlin:
+        async with berlin.connection() as conn:
+            await conn.execute("SET TIME ZONE 'Europe/Berlin'")
+            cur = await conn.execute("SHOW TimeZone")
+            assert (await cur.fetchone())["TimeZone"] == "Europe/Berlin"
+        brepo = Repo(berlin)
+        assert len(await brepo.usage_for_month(2026, 3)) == 1
+        assert await brepo.usage_for_month(2026, 4) == []

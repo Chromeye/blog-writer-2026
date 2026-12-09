@@ -23,8 +23,8 @@ def _migration_files() -> list[tuple[int, Path]]:
 async def migrate(pool: AsyncConnectionPool) -> int:
     """Apply pending migrations; return the current schema version.
 
-    Each file runs in one transaction together with its version bump, under an
-    advisory lock so two processes cannot migrate at once.
+    All pending files run in ONE transaction, together with their version bumps,
+    under an advisory lock so two processes cannot migrate at once.
     """
     async with pool.connection() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK_KEY,))

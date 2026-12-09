@@ -1,5 +1,6 @@
 """Repository over the app tables (plain SQL on the shared pool)."""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -224,18 +225,22 @@ class Repo:
             return cur.rowcount > 0
 
     async def usage_for_month(self, year: int, month: int) -> list[ModelUsage]:
+        """Calls in the calendar month (UTC), half-open, whatever the session TimeZone."""
+        lower = datetime(year, month, 1, tzinfo=UTC)
+        upper = (
+            datetime(year + 1, 1, 1, tzinfo=UTC)
+            if month == 12
+            else datetime(year, month + 1, 1, tzinfo=UTC)
+        )
         async with self._pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT model_id, count(*)::int AS calls,"
                 " COALESCE(sum(input_tokens), 0)::int AS input_tokens,"
                 " COALESCE(sum(output_tokens), 0)::int AS output_tokens,"
                 " COALESCE(sum(cost_usd), 0)::float8 AS cost_usd"
-                " FROM llm_calls"
-                " WHERE created_at >= make_timestamptz(%s, %s, 1, 0, 0, 0, 'UTC')"
-                " AND created_at < make_timestamptz(%s, %s, 1, 0, 0, 0, 'UTC')"
-                " + interval '1 month'"
+                " FROM llm_calls WHERE created_at >= %s AND created_at < %s"
                 " GROUP BY model_id ORDER BY cost_usd DESC, model_id",
-                (year, month, year, month),
+                (lower, upper),
             )
             rows = await cur.fetchall()
         return [ModelUsage(**r) for r in rows]
