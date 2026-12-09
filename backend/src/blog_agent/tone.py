@@ -43,7 +43,7 @@ def normalize_sample(path: Path, raw: str) -> ToneSample:
     return ToneSample(title, body)
 
 
-_SAFE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+_SAFE_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
 class ToneLibrary:
@@ -54,20 +54,22 @@ class ToneLibrary:
         return sorted((self.root / name).glob("*.md"))
 
     def companies(self) -> list[str]:
-        """Company folders: every sub-folder except `default` and hidden ones."""
+        """Company folders `sample()` can select: lower-case safe names, not `default`."""
         if not self.root.is_dir():
             return []
         return sorted(
             p.name
             for p in self.root.iterdir()
-            if p.is_dir() and p.name != "default" and not p.name.startswith(".")
+            if p.is_dir() and p.name != "default" and _SAFE_NAME.fullmatch(p.name)
         )
 
     def sample(
         self, company: str, k: int = 5, rng: random.Random | None = None
     ) -> list[ToneSample]:
         name = company.lower()
-        files = (_SAFE_NAME.match(name) and self._files(name)) or self._files("default")
+        files = (_SAFE_NAME.fullmatch(name) and self._files(name)) or self._files(
+            "default"
+        )
         if not files:
             return []
         picked = (rng or random).sample(files, min(k, len(files)))

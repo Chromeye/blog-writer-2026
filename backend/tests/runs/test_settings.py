@@ -60,3 +60,19 @@ def test_settings_from_data_falls_back():
         {"thinking_model": "gone", "fast_model": "t", "word_target": 1500}, models
     )
     assert (s.thinking_model, s.word_target) == ("t", 1500)
+
+
+def test_settings_from_data_keeps_valid_fields_and_drops_bad_ones():
+    models = {"t": ep("t", local=True)}
+    s = settings_from_data(
+        {
+            "word_target": "lots",  # invalid: default
+            "max_cycles": 4,  # valid: kept
+            "removed_field": 1,  # unknown: dropped
+            "doc_relevance_cutoff": 7.0,  # out of range: default
+            "max_results": 5,
+        },
+        models,
+    )
+    assert (s.word_target, s.max_cycles, s.max_results) == (2000, 4, 5)
+    assert s.doc_relevance_cutoff == default_settings(models).doc_relevance_cutoff

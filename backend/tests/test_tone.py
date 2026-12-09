@@ -85,3 +85,19 @@ def test_sample_refuses_path_names(tmp_path):
     lib = ToneLibrary(root)
     assert [s.title for s in lib.sample("../secret", k=1)] == ["A"]
     assert [s.title for s in lib.sample("default/../../secret", k=1)] == ["A"]
+
+
+def test_companies_lists_only_selectable_folders(tmp_path):
+    for name in ("streameye", "Chromeye", "my company", "a.b", "-x", "ok_1-b"):
+        (tmp_path / name).mkdir()
+    assert ToneLibrary(tmp_path).companies() == ["ok_1-b", "streameye"]
+
+
+def test_sample_name_with_trailing_newline_falls_back_to_default(tmp_path):
+    (tmp_path / "default").mkdir()
+    (tmp_path / "default" / "a.md").write_text("# A\nbody")
+    (tmp_path / "acme").mkdir()
+    (tmp_path / "acme" / "b.md").write_text("# B\nbody")
+    lib = ToneLibrary(tmp_path)
+    assert [s.title for s in lib.sample("acme", k=1)] == ["B"]
+    assert [s.title for s in lib.sample("acme\n", k=1)] == ["A"]

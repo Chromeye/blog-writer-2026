@@ -58,3 +58,19 @@ def test_load_env_file_defaults_to_repo_root():
 
     default = inspect.signature(load_env_file).parameters["path"].default
     assert default == REPO_ROOT / ".env"
+
+
+def test_max_concurrent_runs_must_be_positive(monkeypatch, tmp_path):
+    env = {
+        "DATABASE_URL": "postgresql://u:p@localhost:5433/blog",
+        "MODELS_FILE": str(tmp_path / "models.json"),
+        "TAVILY_API_KEY": "t",
+        "CRAWL_FARM_URL": "https://relay.example/fetch-html",
+        "CRAWL_FARM_KEY": "k",
+        "TONE_SAMPLES_DIR": str(tmp_path),
+        "MAX_CONCURRENT_RUNS": "0",
+    }
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(ValidationError, match="max_concurrent_runs"):
+        load_settings()

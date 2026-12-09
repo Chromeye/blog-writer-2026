@@ -61,3 +61,13 @@ def test_build_context_wires_services(settings):
 def test_build_context_rejects_unknown_model(settings, choice):
     with pytest.raises(RegistryError, match="unknown model: nope"):
         build_context(settings, RunParams(), choice)
+
+
+def test_build_context_uses_injected_models(settings):
+    from tests.fakes import ep
+
+    models = {"other": ep("other")}  # not in the models file
+    ctx = build_context(settings, RunParams(), ModelChoice("other", "other"), models)
+    assert ctx.llm._models is models
+    with pytest.raises(RegistryError, match="unknown model: local"):
+        build_context(settings, RunParams(), ModelChoice("local", "other"), models)

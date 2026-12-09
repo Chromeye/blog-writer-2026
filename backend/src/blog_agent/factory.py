@@ -5,16 +5,21 @@ from datetime import date
 from blog_agent.config import EnvSettings
 from blog_agent.graph.context import RunContext, RunParams
 from blog_agent.llm.invoke import LLMClient
-from blog_agent.llm.registry import ModelChoice, RegistryError, load_models
+from blog_agent.llm.registry import ModelChoice, ModelEntry, RegistryError, load_models
 from blog_agent.research.crawl_farm import CrawlFarmFetcher
 from blog_agent.research.tavily import TavilySearch
 from blog_agent.tone import ToneLibrary
 
 
 def build_context(
-    settings: EnvSettings, params: RunParams, choice: ModelChoice
+    settings: EnvSettings,
+    params: RunParams,
+    choice: ModelChoice,
+    models: dict[str, ModelEntry] | None = None,
 ) -> RunContext:
-    models = load_models(settings.models_file)
+    """`models` defaults to reading the models file; the API passes its startup copy."""
+    if models is None:
+        models = load_models(settings.models_file)
     for model_id in (choice.thinking_model, choice.fast_model):
         if model_id not in models:
             raise RegistryError(f"unknown model: {model_id}")

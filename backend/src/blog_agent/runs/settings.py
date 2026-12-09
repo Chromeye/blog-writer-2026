@@ -36,27 +36,45 @@ def _usable(
     return entry is not None and slot in entry.use_for
 
 
+class ModelCheckError(ValueError):
+    """A chosen model isn't usable; `field` names the setting."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
 def check_models(s: AppSettings, models: dict[str, ModelEntry]) -> None:
     for name, slot, model_id in (
         ("thinking_model", "thinking", s.thinking_model),
         ("fast_model", "fast", s.fast_model),
     ):
         if not _usable(models, model_id, slot):  # type: ignore[arg-type]
-            raise ValueError(f"{name} {model_id} is not an enabled {slot} model")
+            raise ModelCheckError(
+                name, f"{name} {model_id} is not an enabled {slot} model"
+            )
 
 
 def settings_from_data(data: dict | None, models: dict[str, ModelEntry]) -> AppSettings:
+    """Stored settings, field by field: an unknown, invalid or no longer usable value
+    falls back to its default and the other fields stay as saved."""
     defaults = default_settings(models)
     if not data:
         return defaults
-    merged = dict(data)
+    base = defaults.model_dump()
+    merged = dict(base)
+    for name, value in data.items():
+        if name not in base:
+            continue
+        try:
+            AppSettings(**{**base, name: value})
+        except (ValidationError, TypeError):
+            continue
+        merged[name] = value
     for name, slot in (("thinking_model", "thinking"), ("fast_model", "fast")):
-        if not _usable(models, merged.get(name), slot):  # type: ignore[arg-type]
-            merged[name] = getattr(defaults, name)
-    try:
-        return AppSettings(**merged)
-    except (ValidationError, TypeError):
-        return defaults
+        if not _usable(models, merged[name], slot):  # type: ignore[arg-type]
+            merged[name] = base[name]
+    return AppSettings(**merged)
 
 
 def run_params(s: AppSettings) -> RunParams:
