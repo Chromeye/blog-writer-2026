@@ -1,4 +1,4 @@
-import type { Article, ArticleSummary } from "@/api/types";
+import type { Article, ArticleSummary, ChatMessage } from "@/api/types";
 
 export function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
@@ -49,4 +49,18 @@ export function makeSummary(overrides: Partial<ArticleSummary> = {}): ArticleSum
     completed_at: null,
     ...overrides,
   } as ArticleSummary;
+}
+
+export function makeMessage(overrides: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    id: 1,
+    article_id: "a1",
+    role: "agent",
+    author: null,
+    text: "Hello",
+    options: [],
+    chosen_option: null,
+    created_at: "2026-12-10T09:00:00Z",
+    ...overrides,
+  } as ChatMessage;
 }

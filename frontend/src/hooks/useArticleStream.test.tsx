@@ -1,0 +1,84 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useArticleStream } from "@/hooks/useArticleStream";
+import type { ArticleDetail } from "@/api/types";
+import { FakeEventSource } from "@/test/FakeEventSource";
+import { makeArticle, makeMessage } from "@/test/factories";
+
+function setup() {
+  FakeEventSource.instances = [];
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  );
+  const hook = renderHook(
+    () =>
+      useArticleStream("a1", {
+        eventSource: (url) => new FakeEventSource(url) as unknown as EventSource,
+      }),
+    { wrapper },
+  );
+  return { qc, hook, es: FakeEventSource.instances[0] };
+}
+
+const detail: ArticleDetail = {
+  article: makeArticle(),
+  messages: [makeMessage({ id: 1 })],
+};
+
+beforeEach(() => vi.restoreAllMocks());
+
+describe("useArticleStream", () => {
+  it("opens the events URL", () => {
+    const { es } = setup();
+    expect(es.url).toBe("http://api.test/api/articles/a1/events");
+  });
+
+  it("writes the snapshot into the article query cache", () => {
+    const { qc, es } = setup();
+    act(() => es.emit("snapshot", detail));
+    expect(qc.getQueryData(["article", "a1"])).toEqual(detail);
+    act(() => es.emit("chat", makeMessage({ id: 2 })));
+    expect(qc.getQueryData<ArticleDetail>(["article", "a1"])?.messages.map((m) => m.id)).toEqual([1, 2]);
+  });
+
+  it("collects progress lines", () => {
+    const { hook, es } = setup();
+    act(() => es.emit("progress", { text: "Searching" }));
+    expect(hook.result.current.progress).toEqual(["Searching"]);
+  });
+
+  it("closes on deleted", () => {
+    const { hook, es } = setup();
+    act(() => es.emit("deleted"));
+    expect(hook.result.current.deleted).toBe(true);
+    expect(es.closed).toBe(true);
+    expect(hook.result.current.connection).toBe("closed");
+  });
+
+  it("closes on unmount", () => {
+    const { hook, es } = setup();
+    hook.unmount();
+    expect(es.closed).toBe(true);
+  });
+
+  it("reports connecting after a recoverable error, open again on a snapshot", () => {
+    const { hook, es } = setup();
+    expect(hook.result.current.connection).toBe("connecting");
+    act(() => es.emit("snapshot", detail));
+    expect(hook.result.current.connection).toBe("open");
+    act(() => es.fail(FakeEventSource.CONNECTING));
+    expect(hook.result.current.connection).toBe("connecting");
+  });
+
+  it("refetches the article once when the source closes for good", () => {
+    const { qc, hook, es } = setup();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    act(() => es.fail(FakeEventSource.CLOSED));
+    expect(hook.result.current.connection).toBe("closed");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["article", "a1"] });
+  });
+});
