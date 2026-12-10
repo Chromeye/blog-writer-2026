@@ -56,6 +56,7 @@ Icons: inline stroke SVG, 1.6–2px stroke, `currentColor`. No emoji.
 - Filter (search: title, author, company) + Sort select (date latest/oldest, title A–Z/Z–A).
 - Article rows, newest first: title (link colour), meta line `date · author · words · company`, status badge:
   - Completed (success), Waiting: approve plan (action tint), Researching topic… (info), Needs input: <stage> (warning), plus Failed at <stage> and Cancelled (not drawn yet: use warning/neutral).
+  - An article that has finished before (`completed_at` set) and is editing, failed or needs input offers **Keep previous version**, not Cancel; Delete stays.
 - A row opens Article View if completed, otherwise the New Article screen for that run.
 
 ### New Article (`NewArticle-*.dc.html`) — one screen, several states

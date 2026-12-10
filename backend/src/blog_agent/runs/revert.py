@@ -9,7 +9,8 @@ behaviours, pinned by `tests/graph/test_revert_behaviour.py` and listed in
 
 Never pass the returned config to a `Command(resume=...)`: with a `checkpoint_id`
 LangGraph replays the old reply and drops the new text. The only call that takes
-this config is `graph.ainvoke(None, config, context=...)`.
+this config is a run with graph input `None`: `graph.astream(None, config, ...)` (the
+run manager) or `graph.ainvoke(None, config, ...)` (the behaviour test).
 """
 
 from uuid import UUID
