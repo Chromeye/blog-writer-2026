@@ -62,7 +62,7 @@ export function ProgressHeader({ article, inFlight, run }: Props) {
         {`Spend ${formatCost(article.cost_usd)} · ${formatInt(article.input_tokens)} in / ${formatInt(article.output_tokens)} out tokens · ${article.thinking_model} / ${article.fast_model}`}
       </p>
       <StageBar
-        current={article.stage}
+        current={article.status === "failed" ? (article.failed_stage ?? article.stage) : article.stage}
         round={article.research_round}
         failed={article.status === "failed"}
         complete={article.status === "completed"}

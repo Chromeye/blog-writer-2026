@@ -39,8 +39,17 @@ describe("ProgressHeader", () => {
     const keep = screen.getByRole("button", { name: "Keep previous version" });
     const retry = screen.getByRole("button", { name: "Retry from last checkpoint" });
     expect(keep.className).toContain("bg-action");
-    expect(retry.className).not.toContain("bg-action ");
+    expect(retry.className.split(/\s+/)).not.toContain("bg-action");
+    expect(keep.className.split(/\s+/)).toContain("bg-action");
     expect(retry.className).toContain("border-border-input");
+  });
+
+  it("stage bar follows failed_stage", () => {
+    renderHeader({ status: "failed", stage: 3, failed_stage: 4 });
+    const items = screen.getAllByRole("listitem");
+    expect(items[3]).toHaveAttribute("data-state", "failed");
+    expect(items[3]).toHaveAttribute("aria-current", "step");
+    expect(items[2]).toHaveAttribute("data-state", "done");
   });
 
   it("researching: Cancel article and a disabled Delete", () => {
@@ -74,6 +83,24 @@ describe("ProgressHeader", () => {
 });
 
 describe("LiveProgress", () => {
+  it("links only http(s) sources", () => {
+    render(
+      <LiveProgress
+        article={makeArticle({
+          status: "researching",
+          sources: [
+            { title: "Good", url: "https://example.com/a", score: 1 },
+            { title: "Evil", url: "javascript:alert(1)", score: 1 },
+          ],
+        })}
+        progress={[]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Good" })).toBeInTheDocument();
+    expect(screen.getByText("Evil")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Evil" })).not.toBeInTheDocument();
+  });
+
   it("is hidden when not busy", () => {
     const { container } = render(
       <LiveProgress article={makeArticle({ status: "completed" })} progress={["x"]} />,
