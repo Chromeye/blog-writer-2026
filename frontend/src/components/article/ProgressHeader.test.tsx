@@ -1,13 +1,32 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Article } from "@/api/types";
 import { makeArticle } from "@/test/factories";
+import { metaResponse } from "@/test/meta";
 import { LiveProgress } from "./LiveProgress";
-import { ProgressHeader } from "./ProgressHeader";
+import { ProgressHeader, RunDetails } from "./ProgressHeader";
+
+const usageRows = [
+  { role: "query_gen", model_id: "fast", calls: 3, input_tokens: 1000, output_tokens: 100, cost_usd: 0 },
+  { role: "analyser", model_id: "thinking", calls: 2, input_tokens: 11345, output_tokens: 4467, cost_usd: 0.12 },
+];
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (req: Request) => metaResponse(req, usageRows) ?? new Response("{}", { status: 200 })),
+  );
 });
+
+function renderDetails(overrides: Partial<Article> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <RunDetails article={makeArticle(overrides)} />
+    </QueryClientProvider>,
+  );
+}
 
 function renderHeader(overrides = {}, inFlight = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -19,18 +38,29 @@ function renderHeader(overrides = {}, inFlight = false) {
 }
 
 describe("ProgressHeader", () => {
-  it("shows title, spend line and started date", () => {
+  it("shows title, fact pills and started date", async () => {
     renderHeader({
       title: "My title",
       cost_usd: 0.12,
       input_tokens: 12345,
       output_tokens: 4567,
+      sources: [
+        { title: "A", url: "https://a.example.com/", score: 0.9 },
+        { title: "B", url: "https://b.example.com/", score: 0.8 },
+      ],
       created_at: new Date(2026, 11, 7, 14, 2).toISOString(),
     });
     expect(screen.getByRole("heading", { level: 1, name: "My title" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Spend $0.12 · 12 345 in / 4 567 out tokens · thinking / fast"),
-    ).toBeInTheDocument();
+    const pills = within(screen.getByRole("list", { name: "Run facts" })).getAllByRole("listitem");
+    // formatInt groups digits with a no-break space.
+    expect(pills.map((p) => p.textContent?.replace(/\u00a0/g, " "))).toEqual([
+      "$0.12 so far",
+      "12 345 in · 4 567 out tokens",
+      "2 sources",
+      "Thinking: thinking · Fast: fast",
+    ]);
+    // Model labels replace the ids once /api/models has answered.
+    expect(await within(pills[3]).findByText("Thinking: Cloud thinker · Fast: Local fast")).toBeInTheDocument();
     expect(screen.getByText("Started 07.12.2026 14:02")).toBeInTheDocument();
   });
 
@@ -46,7 +76,7 @@ describe("ProgressHeader", () => {
 
   it("stage bar follows failed_stage", () => {
     renderHeader({ status: "failed", stage: 3, failed_stage: 4 });
-    const items = screen.getAllByRole("listitem");
+    const items = within(screen.getByRole("list", { name: "Stages" })).getAllByRole("listitem");
     expect(items[3]).toHaveAttribute("data-state", "failed");
     expect(items[3]).toHaveAttribute("aria-current", "step");
     expect(items[2]).toHaveAttribute("data-state", "done");
@@ -82,23 +112,53 @@ describe("ProgressHeader", () => {
   });
 });
 
+describe("RunDetails", () => {
+  it("lists the sources found so far, collapsed, linking only http(s) URLs", () => {
+    renderDetails({
+      status: "researching",
+      sources: [
+        { title: "Good", url: "https://www.news.example.com/a", score: 0.912 },
+        { title: "Evil", url: "javascript:alert(1)", score: 1 },
+      ],
+    });
+    const summary = screen.getByText("Sources found so far (2)");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    const link = within(details).getByRole("link", { name: "Good", hidden: true });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(within(details).getByText("news.example.com · 0.91")).toBeInTheDocument();
+    expect(within(details).getByText("Evil")).toBeInTheDocument();
+    expect(within(details).queryByRole("link", { name: "Evil", hidden: true })).not.toBeInTheDocument();
+  });
+
+  it("has no sources block before any source is found", () => {
+    renderDetails({ status: "researching", sources: [] });
+    expect(screen.queryByText(/Sources found so far/)).not.toBeInTheDocument();
+  });
+
+  it("spend by step: collapsed, with the live table inside", async () => {
+    renderDetails({ status: "writing", cost_usd: 0.12 });
+    const details = screen.getByText("Spend by step").closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    const table = await within(details).findByRole("table", { name: "Spend by step", hidden: true });
+    expect(within(table).getByText("Analyser (plan)")).toBeInTheDocument();
+    expect(within(table).getByText("Total")).toBeInTheDocument();
+  });
+});
+
 describe("LiveProgress", () => {
-  it("links only http(s) sources", () => {
+  it("does not list the sources (the header's Sources block does)", () => {
     render(
       <LiveProgress
         article={makeArticle({
           status: "researching",
-          sources: [
-            { title: "Good", url: "https://example.com/a", score: 1 },
-            { title: "Evil", url: "javascript:alert(1)", score: 1 },
-          ],
+          sources: [{ title: "Src one", url: "https://example.com/a", score: 0.9 }],
         })}
         progress={[]}
       />,
     );
-    expect(screen.getByRole("link", { name: "Good" })).toBeInTheDocument();
-    expect(screen.getByText("Evil")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Evil" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Src one")).not.toBeInTheDocument();
   });
 
   it("is hidden when not busy", () => {
@@ -121,19 +181,8 @@ describe("LiveProgress", () => {
     expect(screen.getByText("l7")).toBeInTheDocument();
   });
 
-  it("falls back to the badge text and lists sources while researching", () => {
-    render(
-      <LiveProgress
-        article={makeArticle({
-          status: "researching",
-          sources: [{ title: "Src one", url: "https://example.com/a", score: 0.9 }],
-        })}
-        progress={[]}
-      />,
-    );
+  it("falls back to the badge text", () => {
+    render(<LiveProgress article={makeArticle({ status: "researching" })} progress={[]} />);
     expect(screen.getByText("Researching topic…")).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: "Src one" });
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noreferrer");
   });
 });

@@ -11,7 +11,7 @@ type Props = {
 /** The six stages: done = ink bar, current = brand bar + bold label, upcoming = border grey. */
 export function StageBar({ current, round, failed, complete = false }: Props) {
   return (
-    <ol className="grid grid-cols-6 gap-2">
+    <ol aria-label="Stages" className="grid grid-cols-6 gap-2">
       {STAGES.map((name, i) => {
         const n = i + 1;
         const state = complete || n < current ? "done" : n === current ? (failed ? "failed" : "current") : "upcoming";

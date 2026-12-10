@@ -14,6 +14,7 @@ export type UsageReport = S["UsageReport"];
 export type PendingQuestion = S["PendingQuestion"];
 export type Option = S["Option"];
 export type Source = S["Source"];
+export type StepUsage = S["StepUsage"];
 export type Status = Article["status"];
 export type Sort = NonNullable<
   NonNullable<paths["/api/articles"]["get"]["parameters"]["query"]>["sort"]

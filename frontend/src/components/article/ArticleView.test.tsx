@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Article, ArticleDetail, ChatMessage } from "@/api/types";
 import { FakeEventSource } from "@/test/FakeEventSource";
+import { metaResponse } from "@/test/meta";
 import { makeArticle, makeMessage } from "@/test/factories";
 import { ArticleView } from "./ArticleView";
 
@@ -41,7 +42,8 @@ beforeEach(() => {
   loadResponse = () =>
     new Response(JSON.stringify(detail(completed(), [makeMessage({ id: 1, text: "Done." })])), { status: 200 });
   fetchMock.mockImplementation(async (req: Request) =>
-    req.method === "GET" ? loadResponse() : new Response(JSON.stringify(makeArticle()), { status: 200 }),
+    metaResponse(req) ??
+    (req.method === "GET" ? loadResponse() : new Response(JSON.stringify(makeArticle()), { status: 200 })),
   );
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -63,9 +65,10 @@ describe("ArticleView", () => {
     renderView();
     expect(await screen.findByRole("heading", { level: 1, name: "Streaming in 2027" })).toBeInTheDocument();
     expect(screen.getByText("The body text.")).toBeInTheDocument();
-    expect(screen.getByText(/1 234 words/)).toBeInTheDocument();
-    expect(screen.getByText(/Streameye/)).toBeInTheDocument();
-    expect(screen.getByText(/\$0\.42/)).toBeInTheDocument();
+    const body = screen.getByRole("article");
+    expect(within(body).getByText(/1 234 words/)).toBeInTheDocument();
+    expect(within(body).getByText(/Streameye/)).toBeInTheDocument();
+    expect(within(body).getByText(/\$0\.42/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download .md" })).toHaveAttribute(
       "href",
       expect.stringMatching(/\/api\/articles\/a1\/export\.md$/),
@@ -105,14 +108,86 @@ describe("ArticleView", () => {
     expect(screen.getByRole("button", { name: "Keep previous version" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel article" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit article" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("tab", { name: "Edit chat" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Reviewer pass 1 of up to 2.")).toBeInTheDocument();
   });
 
-  it("closes the chat with its close button", async () => {
+  it("closes the chat with its close button, back to Details", async () => {
     const user = renderView();
     await user.click(await screen.findByRole("button", { name: "Edit article" }));
+    expect(screen.getByRole("tab", { name: "Edit chat" })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: "Close chat" }));
     expect(screen.getByRole("button", { name: "Edit article" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("shows the Details tab by default for a completed article", async () => {
+    renderView();
+    const details = await screen.findByRole("tab", { name: "Details" });
+    expect(screen.getByRole("tablist", { name: "Article panel" })).toBeInTheDocument();
+    expect(details).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Edit chat" })).toHaveAttribute("aria-selected", "false");
+    const panel = screen.getByRole("tabpanel", { name: "Details" });
+    expect(details).toHaveAttribute("aria-controls", panel.id);
+    expect(within(panel).getByRole("heading", { name: "Spend by step" })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Tell me what to change…")).not.toBeInTheDocument();
+  });
+
+  it("switches tabs by click and with the arrow keys", async () => {
+    const user = renderView();
+    await user.click(await screen.findByRole("tab", { name: "Edit chat" }));
+    expect(screen.getByRole("tabpanel", { name: "Edit chat" })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Tell me what to change…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit article" })).toHaveAttribute("aria-pressed", "true");
+    screen.getByRole("tab", { name: "Edit chat" }).focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Details" })).toHaveFocus();
+  });
+
+  it("opens the chat again when a later question arrives after the user closed it", async () => {
+    const user = renderView();
+    await screen.findByRole("heading", { level: 1, name: "Streaming in 2027" });
+    await waitFor(() => expect(FakeEventSource.instances.length).toBe(1));
+    act(() => source().emit("snapshot", detail(completed({ status: "editing", edit_round: 1, pending_interrupt: null }))));
+    expect(await screen.findByRole("tab", { name: "Edit chat" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: "Close chat" }));
+    expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+    act(() =>
+      source().emit(
+        "article",
+        completed({
+          status: "needs_input",
+          edit_round: 1,
+          pending_interrupt: {
+            kind: "empty_output",
+            stage: 4,
+            message: "The model returned nothing.",
+            options: [{ id: "retry", label: "Retry" }],
+            details: {},
+          },
+        } as Partial<Article>),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Edit chat" })).toHaveAttribute("aria-selected", "true"),
+    );
+  });
+
+  it("drops a leading H1 that repeats the title", async () => {
+    loadResponse = () =>
+      new Response(JSON.stringify(detail(completed({ article_md: "#  streaming IN 2027 \n\nThe body text." }))), {
+        status: 200,
+      });
+    renderView();
+    expect(await screen.findByText("The body text.")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("keeps a leading H1 that differs from the title", async () => {
+    renderView();
+    expect(await screen.findByRole("heading", { level: 1, name: "Heading in body" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Streaming in 2027" })).toBeInTheDocument();
   });
 
   it("says an unfinished article isn't finished and links to its screen", async () => {

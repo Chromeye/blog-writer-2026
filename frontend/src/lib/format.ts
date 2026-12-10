@@ -18,3 +18,11 @@ export function formatCost(usd: number): string {
 export function companyLabel(company: string): string {
   return company.charAt(0).toUpperCase() + company.slice(1);
 }
+
+/** Elapsed time between two ISO times, rounded to minutes: "<1 min", "14 min", "2 h 5 min". */
+export function formatDuration(fromIso: string, toIso: string): string {
+  const min = Math.round((new Date(toIso).getTime() - new Date(fromIso).getTime()) / 60000);
+  if (min < 1) return "<1 min";
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${min % 60} min`;
+}

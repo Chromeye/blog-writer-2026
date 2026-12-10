@@ -14,6 +14,7 @@ import type {
   ArticleDetail,
   ArticleList,
   Sort,
+  StepUsage,
 } from "@/api/types";
 
 const keys = {
@@ -23,6 +24,7 @@ const keys = {
   models: ["models"] as const,
   companies: ["companies"] as const,
   usage: (month: string | undefined) => ["usage", month] as const,
+  articleUsage: (id: string) => ["usage", "article", id] as const,
 };
 
 export function useArticles(q: string, sort: Sort) {
@@ -71,6 +73,24 @@ export function useUsage(month: string | undefined) {
     queryKey: keys.usage(month),
     queryFn: () => call(api.GET("/api/usage", { params: { query: { month } } })),
   });
+}
+
+/**
+ * Spend per step and model for one article. `stamp` is the article's running totals
+ * (cost and tokens): when an `article` event changes them, the key changes and the rows refetch.
+ */
+export function useArticleUsage(id: string, stamp: string) {
+  return useQuery({
+    queryKey: [...keys.articleUsage(id), stamp],
+    queryFn: () =>
+      call<StepUsage[]>(api.GET("/api/articles/{article_id}/usage", { params: { path: { article_id: id } } })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The `stamp` for `useArticleUsage`: changes whenever a model call is recorded. */
+export function usageStamp(a: Article): string {
+  return `${a.cost_usd}:${a.input_tokens}:${a.output_tokens}`;
 }
 
 /**

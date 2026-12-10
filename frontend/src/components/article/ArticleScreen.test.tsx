@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Article, ArticleDetail, ChatMessage } from "@/api/types";
 import { FakeEventSource } from "@/test/FakeEventSource";
+import { metaResponse } from "@/test/meta";
 import { makeArticle, makeMessage } from "@/test/factories";
 import { ArticleScreen } from "./ArticleScreen";
 
@@ -17,7 +18,8 @@ beforeEach(() => {
   localStorage.setItem("blogAgent.author", "Nick");
   loadResponse = () => new Response(JSON.stringify(detail(makeArticle())), { status: 200 });
   fetchMock.mockImplementation(async (req: Request) =>
-    req.method === "GET" ? loadResponse() : new Response(JSON.stringify(makeArticle()), { status: 200 }),
+    metaResponse(req) ??
+    (req.method === "GET" ? loadResponse() : new Response(JSON.stringify(makeArticle()), { status: 200 })),
   );
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -219,6 +221,8 @@ describe("ArticleScreen", () => {
   it("disables Delete and Cancel article while a reply is in flight", async () => {
     let finish!: () => void;
     fetchMock.mockImplementation(async (req: Request) => {
+      const meta = metaResponse(req);
+      if (meta) return meta;
       if (req.method === "GET") return loadResponse();
       await new Promise<void>((r) => (finish = r));
       return new Response(JSON.stringify(needsInput()), { status: 200 });

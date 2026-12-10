@@ -5,7 +5,7 @@ import { ArticleForm } from "./ArticleForm";
 import { ArticleLoadGate } from "./ArticleLoadGate";
 import { LiveProgress } from "./LiveProgress";
 import { ProgressBody } from "./ProgressBody";
-import { ProgressHeader } from "./ProgressHeader";
+import { ProgressHeader, RunDetails } from "./ProgressHeader";
 
 const panel = "rounded-xl border border-border bg-surface p-6";
 
@@ -23,6 +23,7 @@ export function ArticleScreen({
           <section aria-label="Progress" className={`${panel} space-y-6`}>
             <ProgressHeader article={article} inFlight={inFlight} run={run} />
             <LiveProgress article={article} progress={progress} />
+            <RunDetails article={article} />
             <ProgressBody article={article} messages={messages} />
           </section>
           <aside aria-label="Article" className="flex flex-col gap-6">

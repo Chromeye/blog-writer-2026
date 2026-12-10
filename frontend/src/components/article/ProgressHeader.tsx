@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { useState } from "react";
 import { apiUrl } from "@/api/client";
+import { useModels } from "@/api/queries";
 import type { Article } from "@/api/types";
 import { ArticleActions } from "@/components/ArticleActions";
 import { Badge } from "@/components/Badge";
 import { formatCost, formatDate, formatInt } from "@/lib/format";
+import { domainOf } from "@/lib/sources";
 import { badge } from "@/lib/status";
+import { safeHref } from "@/lib/url";
+import { SpendTable } from "./ArticleDetails";
 import { StageBar } from "./StageBar";
 
 type Props = {
@@ -23,6 +27,69 @@ function timestamp(a: Article): string {
   if (a.status === "completed" && a.completed_at) return `Completed ${formatDate(a.completed_at)}`;
   if (a.status === "needs_input") return `Paused ${formatDate(a.updated_at)}`;
   return `Started ${formatDate(a.created_at)}`;
+}
+
+const pill = "rounded-full bg-subtle px-3 py-1";
+
+/** Compact live facts: spend, tokens, sources and the article's models. */
+function RunFacts({ article }: { article: Article }) {
+  const models = useModels();
+  const label = (id: string) => models.data?.find((m) => m.id === id)?.label ?? id;
+  const n = article.sources.length;
+  return (
+    <ul aria-label="Run facts" className="flex flex-wrap gap-2 text-[14px]">
+      <li className={pill}>
+        <strong>{formatCost(article.cost_usd)}</strong> so far
+      </li>
+      <li className={pill}>
+        <strong>{formatInt(article.input_tokens)}</strong> in · <strong>{formatInt(article.output_tokens)}</strong> out
+        tokens
+      </li>
+      <li className={pill}>
+        <strong>{n}</strong> {n === 1 ? "source" : "sources"}
+      </li>
+      <li className={pill}>{`Thinking: ${label(article.thinking_model)} · Fast: ${label(article.fast_model)}`}</li>
+    </ul>
+  );
+}
+
+const block = "rounded-panel border border-border px-4";
+const summary = "flex min-h-11 cursor-pointer items-center font-bold";
+
+/** Collapsed blocks under the live progress: the sources found so far and the spend by step. */
+export function RunDetails({ article }: { article: Article }) {
+  return (
+    <div className="space-y-3">
+      {article.sources.length > 0 && (
+        <details className={block}>
+          <summary className={summary}>{`Sources found so far (${article.sources.length})`}</summary>
+          <ol className="mb-3 flex flex-col gap-2 text-[14px]">
+            {article.sources.map((s, i) => {
+              const href = safeHref(s.url);
+              return (
+                <li key={`${s.url}-${i}`} className="flex justify-between gap-3">
+                  {href ? (
+                    <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-link hover:text-link-hover">
+                      {s.title}
+                    </a>
+                  ) : (
+                    <span className="font-semibold">{s.title}</span>
+                  )}
+                  <span className="whitespace-nowrap text-muted">{`${domainOf(s.url)} · ${s.score.toFixed(2)}`}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </details>
+      )}
+      <details className={block}>
+        <summary className={summary}>Spend by step</summary>
+        <div className="mb-3">
+          <SpendTable article={article} />
+        </div>
+      </details>
+    </div>
+  );
 }
 
 export function ProgressHeader({ article, inFlight, run }: Props) {
@@ -58,9 +125,7 @@ export function ProgressHeader({ article, inFlight, run }: Props) {
           ))}
         </div>
       )}
-      <p className="text-[14px] text-muted">
-        {`Spend ${formatCost(article.cost_usd)} · ${formatInt(article.input_tokens)} in / ${formatInt(article.output_tokens)} out tokens · ${article.thinking_model} / ${article.fast_model}`}
-      </p>
+      <RunFacts article={article} />
       <StageBar
         current={article.status === "failed" ? (article.failed_stage ?? article.stage) : article.stage}
         round={article.research_round}

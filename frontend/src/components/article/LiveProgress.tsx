@@ -1,5 +1,4 @@
 import type { Article } from "@/api/types";
-import { safeHref } from "@/lib/url";
 import { badge, isBusy } from "@/lib/status";
 
 /** Shown only while the graph is in motion. */
@@ -24,27 +23,6 @@ export function LiveProgress({ article, progress }: { article: Article; progress
             <li key={`${progress.length - lines.length + i}`}>{l}</li>
           ))}
         </ul>
-      )}
-      {article.status === "researching" && article.sources.length > 0 && (
-        <div className="mt-3 text-[14px]">
-          <div className="font-semibold">Sources found so far</div>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {article.sources.map((s, i) => {
-              const href = safeHref(s.url);
-              return (
-                <li key={`${s.url}-${i}`}>
-                  {href ? (
-                    <a href={href} target="_blank" rel="noreferrer" className="text-link underline">
-                      {s.title}
-                    </a>
-                  ) : (
-                    s.title
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
       )}
     </div>
   );

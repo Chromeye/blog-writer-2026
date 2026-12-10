@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyLabel, formatCost, formatDate, formatInt } from "./format";
+import { companyLabel, formatCost, formatDate, formatDuration, formatInt } from "./format";
 
 describe("format", () => {
   it("formatInt groups with a no-break space", () => {
@@ -24,5 +24,13 @@ describe("format", () => {
     expect(companyLabel("streameye")).toBe("Streameye");
     expect(companyLabel("chromeye")).toBe("Chromeye");
     expect(companyLabel("")).toBe("");
+  });
+});
+
+describe("formatDuration", () => {
+  it("shows minutes, and hours with minutes from 60 min", () => {
+    expect(formatDuration("2026-12-10T09:00:00Z", "2026-12-10T09:00:20Z")).toBe("<1 min");
+    expect(formatDuration("2026-12-10T09:00:00Z", "2026-12-10T09:14:40Z")).toBe("15 min");
+    expect(formatDuration("2026-12-10T09:00:00Z", "2026-12-10T11:05:00Z")).toBe("2 h 5 min");
   });
 });

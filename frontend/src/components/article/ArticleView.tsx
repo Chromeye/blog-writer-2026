@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { apiUrl } from "@/api/client";
 import type { Article } from "@/api/types";
 import { ArticleActions } from "@/components/ArticleActions";
@@ -10,16 +10,74 @@ import { ChatPanel } from "@/components/chat/ChatPanel";
 import { Markdown } from "@/components/Markdown";
 import { companyLabel, formatCost, formatDate, formatInt } from "@/lib/format";
 import { actions, badge, LABEL } from "@/lib/status";
+import { ArticleDetails } from "./ArticleDetails";
 import { ArticleLoadGate, type GateState } from "./ArticleLoadGate";
+
+type Tab = "details" | "chat";
+
+/** The body without a leading `# Title` that repeats the article title (the page shows the title already). */
+export function withoutTitleHeading(md: string, title: string): string {
+  const m = /^\s*#[ \t]+(.*?)[ \t#]*(?:\n|$)/.exec(md);
+  if (!m || m[1].trim().toLowerCase() !== title.trim().toLowerCase()) return md;
+  return md.slice(m[0].length).replace(/^\s*\n/, "");
+}
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "details", label: "Details" },
+  { id: "chat", label: "Edit chat" },
+];
+
+function TabBar({ tab, onChange, ids }: { tab: Tab; onChange: (t: Tab) => void; ids: Record<Tab, string> }) {
+  const refs = useRef<Record<Tab, HTMLButtonElement | null>>({ details: null, chat: null });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next: Tab = tab === "details" ? "chat" : "details";
+    onChange(next);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div role="tablist" aria-label="Article panel" className="flex gap-1 border-b border-border">
+      {TABS.map((t) => (
+        <button
+          key={t.id}
+          ref={(el) => {
+            refs.current[t.id] = el;
+          }}
+          type="button"
+          role="tab"
+          id={`${ids[t.id]}-tab`}
+          aria-selected={tab === t.id}
+          aria-controls={ids[t.id]}
+          tabIndex={tab === t.id ? 0 : -1}
+          onClick={() => onChange(t.id)}
+          onKeyDown={onKey}
+          className={`min-h-11 border-b-[3px] px-4 text-[15px] font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link ${tab === t.id ? "border-brand" : "border-transparent"}`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const barLink =
   "inline-flex min-h-11 items-center justify-center rounded-control border border-border-input bg-surface px-4 text-[15px] font-semibold text-ink hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link";
 
 function Body({ article, messages, inFlight, run }: GateState) {
   // null = follow the status: the chat opens by itself while an edit pass runs or a question is pending.
-  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [chosen, setChosen] = useState<Tab | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
-  const open = chosen ?? (article.status === "editing" || article.status === "needs_input");
+  // A new question reopens the chat even if the user closed it earlier in the edit pass.
+  const [lastStatus, setLastStatus] = useState(article.status);
+  if (article.status !== lastStatus) {
+    setLastStatus(article.status);
+    if (article.status === "needs_input") setChosen(null);
+  }
+  const tab: Tab = chosen ?? (article.status === "editing" || article.status === "needs_input" ? "chat" : "details");
+  const open = tab === "chat";
+  const base = useId();
+  const ids: Record<Tab, string> = { details: `${base}-details`, chat: `${base}-chat` };
   const b = badge(article);
   const a = actions(article, inFlight);
   const unfinished = article.article_md === "";
@@ -47,7 +105,7 @@ function Body({ article, messages, inFlight, run }: GateState) {
           <button
             type="button"
             aria-pressed={open}
-            onClick={() => setChosen(!open)}
+            onClick={() => setChosen(open ? "details" : "chat")}
             className={`${barLink} aria-pressed:border-ink aria-pressed:bg-subtle`}
           >
             {LABEL.edit}
@@ -62,7 +120,7 @@ function Body({ article, messages, inFlight, run }: GateState) {
           ))}
         </div>
       )}
-      <div className={`grid items-start gap-6 ${open ? "lg:grid-cols-[minmax(0,1fr)_380px]" : ""}`}>
+      <div className={`grid items-start gap-6 ${unfinished ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
         <article className="min-w-0 rounded-xl border border-border bg-surface p-6 sm:p-8">
           {unfinished ? (
             <div className="space-y-3 text-center">
@@ -80,19 +138,38 @@ function Body({ article, messages, inFlight, run }: GateState) {
               <Badge tone={b.tone}>{b.text}</Badge>
               <h1 className="mt-3 font-heading text-3xl font-bold tracking-tight">{article.title}</h1>
               <p className="mt-2 mb-6 text-[14px] text-muted">{meta}</p>
-              <Markdown>{article.article_md}</Markdown>
+              <Markdown>{withoutTitleHeading(article.article_md, article.title)}</Markdown>
             </>
           )}
         </article>
-        {open && !unfinished && (
-          <div aria-label="Edit chat" className="flex min-h-0 flex-col lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)]">
-            <ChatPanel
-              article={article as Article}
-              messages={messages}
-              inFlight={inFlight}
-              run={run}
-              onClose={() => setChosen(false)}
-            />
+        {!unfinished && (
+          <div className="flex min-h-0 flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)]">
+            <TabBar tab={tab} onChange={setChosen} ids={ids} />
+            {open ? (
+              <div
+                role="tabpanel"
+                id={ids.chat}
+                aria-labelledby={`${ids.chat}-tab`}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                <ChatPanel
+                  article={article as Article}
+                  messages={messages}
+                  inFlight={inFlight}
+                  run={run}
+                  onClose={() => setChosen("details")}
+                />
+              </div>
+            ) : (
+              <div
+                role="tabpanel"
+                id={ids.details}
+                aria-labelledby={`${ids.details}-tab`}
+                className="min-h-0 overflow-y-auto rounded-xl border border-border bg-surface p-5"
+              >
+                <ArticleDetails article={article as Article} />
+              </div>
+            )}
           </div>
         )}
       </div>
