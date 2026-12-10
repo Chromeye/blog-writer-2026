@@ -21,6 +21,7 @@ from blog_agent.db.repo import Repo
 from blog_agent.graph.context import RunContext, RunParams
 from blog_agent.graph.hitl import (
     APPROVE,
+    CANCEL,
     NO_REPLY,
     WRITE_ANYWAY,
     HumanReply,
@@ -55,6 +56,10 @@ NO_RESULT = "The run ended without a result"
 INTERRUPTED = "Interrupted by a server restart"
 CANCELLED = "Cancelled."
 KEPT_PREVIOUS = "Kept the previous version."
+NOT_PUT_BACK = (
+    "The edit pass was stopped, but the finished version could not be put back. "
+    "Use Keep previous version."
+)
 MAX_REPLY_CHARS = 10_000
 
 
@@ -284,6 +289,10 @@ class RunManager:
             if q is None or article.status not in ("needs_input", "completed"):
                 raise Conflict("The article is not waiting for a reply")
             option, text, label = _check_reply(q, reply)
+            if option == CANCEL and article.completed_at is not None:
+                raise BadReply(
+                    "A finished article cannot be cancelled; use Keep previous version"
+                )
             await self._say(
                 article_id,
                 "user",
@@ -448,7 +457,14 @@ class RunManager:
         """The body of each task. Never raises, except CancelledError."""
         run = _Run(article_id)
         try:
-            await self._drive(run, graph_input, config)
+            try:
+                await self._drive(run, graph_input, config)
+            except RunCancelled:
+                if run.article is None or run.article.completed_at is None:
+                    raise
+                # Free text routed to Cancel during an edit pass: a finished article
+                # is never cancelled, it goes back to its finished version.
+                await self._put_back(run)
         except asyncio.CancelledError:
             # Plain awaits: nothing calls cancel() twice on a task (requests reserve
             # the article; shutdown skips tasks already being cancelled).
@@ -489,11 +505,8 @@ class RunManager:
         run.article = await self._repo.get_article(run.id)
         if run.article is None:
             return
-        if config is not None:
-            # A revert calls no model: it takes no slot, and needs neither settings
-            # nor the article's models, so it works after a model was removed.
-            await self._stream(run, _inert_context(RunParams()), graph_input, config)
-            await self._settle(run)
+        if config is not None:  # a revert; its graph input is always None
+            await self._revert_run(run, config)
             return
         if self._slots.locked():
             # Always written (and published), even if the row already reads queued,
@@ -511,6 +524,37 @@ class RunManager:
             ctx = self._context_for(params, choice)
             await self._stream(run, ctx, graph_input)
             await self._settle(run)
+
+    async def _revert_run(
+        self, run: _Run, config: dict, error: str = NO_RESULT
+    ) -> None:
+        """Re-ask `finished` from the checkpoint `config` names (see runs/revert.py).
+
+        It calls no model: it takes no slot, and needs neither settings nor the
+        article's models, so it works after a model was removed. `error` is the
+        failure text if it ends without the question.
+        """
+        await self._stream(run, _inert_context(RunParams()), None, config)
+        await self._settle(run, error)
+
+    async def _put_back(self, run: _Run) -> None:
+        """After a Cancel at a gate of an edit pass: back to the finished version.
+
+        Ends `failed` (never `cancelled`) if that version can't be put back.
+        """
+        try:
+            config = await finished_checkpoint(self._graph, run.id)
+            if config is None:
+                log.error("Article %s has no finished checkpoint to put back", run.id)
+                await self._fail(run, NOT_PUT_BACK)
+                return
+            await self._say(run.id, "system", KEPT_PREVIOUS)
+            await self._revert_run(run, config, NOT_PUT_BACK)
+        except Exception:
+            log.exception(
+                "Could not put article %s back to its finished version", run.id
+            )
+            await self._record_end(run, self._fail(run, NOT_PUT_BACK))
 
     async def _stream(
         self,
@@ -580,13 +624,13 @@ class RunManager:
             run.article = article
             self._publish(article)
 
-    async def _settle(self, run: _Run) -> None:
-        """After the stream: copy the final state; ask the human, or fail."""
+    async def _settle(self, run: _Run, error: str = NO_RESULT) -> None:
+        """After the stream: copy the final state; ask the human, or fail (`error`)."""
         snap = await self._graph.aget_state(_config(run.id), subgraphs=True)
         fields = fields_from_values(merged_values(snap))
         if not snap.interrupts or has_failed_task(snap):
             await self._write(run, fields)
-            await self._fail(run, NO_RESULT, snap)
+            await self._fail(run, error, snap)
             return
         q = snap.interrupts[0].value
         fields.update(

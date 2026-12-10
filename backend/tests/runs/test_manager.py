@@ -10,6 +10,7 @@ from langgraph.types import Command
 from blog_agent.db.models import Article
 from blog_agent.db.repo import Repo
 from blog_agent.graph.hitl import NO_REPLY
+from blog_agent.graph.prompts import RoutedReply
 from blog_agent.llm.registry import ModelChoice
 from blog_agent.llm.types import LLMOutputError
 from blog_agent.runs.events import EventBus
@@ -1357,6 +1358,117 @@ async def test_shutdown_during_a_revert_that_stopped_a_pass_marks_it_interrupted
     monkeypatch.undo()
     m2, _, _ = make_manager(llm=llm)
     assert_finished(await reverted(m2, repo, a.id))
+
+
+# --- Cancel during an edit pass: a finished article is never cancelled ---------------
+
+ROUTED_TO_CANCEL = ok(parsed=RoutedReply(option="cancel"))
+STOP = {"text": "Stop this, please", "author": "Ana"}
+
+
+async def at_editor_empty_output(m, repo):
+    """A finished article whose edit pass stopped at `empty_output` (offers Cancel)."""
+    a = await completed_article(m, repo)
+    a = await edit_pass(m, repo, a.id, OLD)
+    assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "empty_output")
+    assert "cancel" in [o["id"] for o in a.pending_interrupt["options"]]
+    assert a.completed_at is not None
+    return a
+
+
+def editor_empty_script(**extra: list) -> dict:
+    # FakeLLM bypasses the LLM wrapper, so the writer raises LLMOutputError itself.
+    return script(**{"writer": [ok("ARTICLE"), LLMOutputError("writer")], **extra})
+
+
+async def test_cancel_option_on_a_finished_article_is_a_bad_reply(make_manager):
+    m, repo, _ = make_manager(editor_empty_script())
+    a = await at_editor_empty_output(m, repo)
+    before = await repo.get_article(a.id)
+
+    with pytest.raises(BadReply, match="Keep previous version"):
+        await asyncio.wait_for(m.reply(a.id, {"option": "cancel"}), TIMEOUT)
+
+    assert await repo.get_article(a.id) == before
+    assert not m.is_running(a.id)
+
+
+async def test_cancel_through_free_text_on_a_finished_article_keeps_it(make_manager):
+    llm = FakeLLM(
+        editor_empty_script(
+            router=[ROUTED_TO_CANCEL],
+            writer=[ok("ARTICLE"), LLMOutputError("writer"), ok("ARTICLE NEW")],
+            validator=[PASS, PASS],
+        )
+    )
+    m, repo, bus = make_manager(llm=llm)
+    a = await at_editor_empty_output(m, repo)
+    calls = len(llm.calls)
+
+    async with bus.subscribe(a.id) as q:
+        await asyncio.wait_for(m.reply(a.id, dict(STOP)), TIMEOUT)
+        task = m._tasks[a.id]
+        await finish(m, a.id)
+        events = drain(q)
+
+    assert not task.cancelled()
+    a = await repo.get_article(a.id)
+    assert_finished(a)
+    # The router call (free text to Cancel) is the only model call of this run.
+    assert [c[0] for c in llm.calls[calls:]] == ["router"]
+    assert "cancelled" not in {d["status"] for k, d in events if k == "article"}
+    texts = [x.text for x in await repo.messages(a.id)]
+    assert KEPT in texts and "Cancelled." not in texts
+    assert texts[-1] == a.pending_interrupt["message"]
+    # The article takes new feedback as usual.
+    assert_finished(await edit_pass(m, repo, a.id, NEW), "ARTICLE NEW")
+
+
+@pytest.mark.parametrize(
+    "breaks",
+    ["no_finished_checkpoint", "put_back_run_fails", "put_back_run_asks_nothing"],
+)
+async def test_cancel_on_a_finished_article_that_cannot_be_put_back_fails_it(
+    make_manager, monkeypatch, breaks
+):
+    m, repo, _ = make_manager(editor_empty_script(router=[ROUTED_TO_CANCEL]))
+    a = await at_editor_empty_output(m, repo)
+    if breaks == "no_finished_checkpoint":
+
+        async def none(graph, article_id):
+            return None
+
+        monkeypatch.setattr("blog_agent.runs.manager.finished_checkpoint", none)
+    else:
+        original = m._graph.astream
+
+        async def nothing():
+            return
+            yield  # pragma: no cover
+
+        def spy(graph_input, config, **kw):
+            if config["configurable"].get("checkpoint_id"):
+                if breaks == "put_back_run_fails":
+                    raise RuntimeError("the put-back run broke")
+                return nothing()  # the head keeps the failed task: no question
+            return original(graph_input, config, **kw)
+
+        monkeypatch.setattr(m._graph, "astream", spy)
+
+    await asyncio.wait_for(m.reply(a.id, dict(STOP)), TIMEOUT)
+    await finish(m, a.id)
+
+    a = await repo.get_article(a.id)
+    assert a.status == "failed" and a.completed_at is not None
+    assert "Keep previous version" in a.error
+    assert a.pending_interrupt is None
+    texts = [x.text for x in await repo.messages(a.id)]
+    assert "Cancelled." not in texts
+    assert texts[-1].startswith("Failed at ") and "Keep previous version" in texts[-1]
+    # Keep previous version is the way out (when there is a version to go back to).
+    if breaks != "no_finished_checkpoint":
+        monkeypatch.undo()
+        assert_finished(await reverted(m, repo, a.id))
 
 
 @pytest.mark.parametrize(
