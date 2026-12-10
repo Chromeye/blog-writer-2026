@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 const fetchMock = vi.fn();
 let postResponse: () => Promise<Response>;
+let companiesResponse: () => Promise<Response>;
 
 beforeEach(() => {
   push.mockReset();
@@ -17,10 +18,10 @@ beforeEach(() => {
   localStorage.clear();
   postResponse = async () =>
     new Response(JSON.stringify(makeArticle({ id: "new1" })), { status: 201 });
-  fetchMock.mockImplementation((req: Request) => {
-    if (req.method === "POST") return postResponse();
-    return Promise.resolve(new Response(JSON.stringify(["chromeye", "streameye"]), { status: 200 }));
-  });
+  companiesResponse = async () => new Response(JSON.stringify(["chromeye", "streameye"]), { status: 200 });
+  fetchMock.mockImplementation((req: Request) =>
+    req.method === "POST" ? postResponse() : companiesResponse(),
+  );
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -46,7 +47,35 @@ describe("ArticleForm (new)", () => {
   it("prefills the author from storage", async () => {
     localStorage.setItem("blogAgent.author", "Sam");
     renderForm();
-    expect(await screen.findByLabelText("Author")).toHaveValue("Sam");
+    await waitFor(() => expect(screen.getByLabelText("Author")).toHaveValue("Sam"));
+  });
+
+  it("shows Loading… while companies load", () => {
+    companiesResponse = () => new Promise(() => {});
+    renderForm();
+    expect(screen.getByRole("option", { name: "Loading…" })).toBeDisabled();
+  });
+
+  it("explains a companies load failure", async () => {
+    companiesResponse = async () => new Response(JSON.stringify({ detail: "Database down" }), { status: 500 });
+    renderForm();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Server error|Database down/);
+    expect(screen.getByRole("button", { name: "Start article" })).toBeDisabled();
+  });
+
+  it("says when no companies are configured", async () => {
+    companiesResponse = async () => new Response("[]", { status: 200 });
+    renderForm();
+    expect(await screen.findByText("No companies configured.")).toBeInTheDocument();
+  });
+
+  it("stays disabled after a successful create while navigating", async () => {
+    const user = renderForm();
+    await screen.findByRole("option", { name: "Chromeye" });
+    await user.type(screen.getByLabelText("Article title / topic"), "T");
+    await user.click(screen.getByRole("button", { name: "Start article" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Start article" })).toBeDisabled();
   });
 
   it("posts the article, remembers the author and navigates", async () => {

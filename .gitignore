@@ -12,7 +12,7 @@ modules/
 data/
 blog_samples/
 # Articles written by the terminal CLI
-articles/
+/articles/
 
 # OS / editors
 .DS_Store

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import type { Article } from "@/api/types";
 import { ApiError } from "@/api/client";
 import { useCompanies, useCreateArticle } from "@/api/queries";
@@ -38,17 +38,22 @@ function ReadonlyFields({ article }: { article: Article }) {
   );
 }
 
+const subscribeNever = () => () => {};
+
 function NewForm() {
   const router = useRouter();
   const companies = useCompanies();
   const create = useCreateArticle();
   const [topic, setTopic] = useState("");
   const [chosen, setChosen] = useState("");
-  const [author, setAuthorText] = useState(getAuthor);
+  // Server snapshot is "" so the server HTML and the first client render match; the stored name follows.
+  const stored = useSyncExternalStore(subscribeNever, getAuthor, () => "");
+  const [typed, setTyped] = useState<string | null>(null);
+  const author = typed ?? stored;
 
   const options = companies.data ?? [];
   const company = chosen || options[0] || "";
-  const canSubmit = topic.trim() !== "" && company !== "" && !create.isPending;
+  const canSubmit = topic.trim() !== "" && company !== "" && !create.isPending && !create.isSuccess;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -64,7 +69,9 @@ function NewForm() {
     );
   }
 
-  const messages = create.error instanceof ApiError ? create.error.messages : create.error ? ["Something went wrong"] : [];
+  const messagesOf = (e: unknown) => (e instanceof ApiError ? e.messages : e ? ["Something went wrong"] : []);
+  const messages = [...messagesOf(companies.error), ...messagesOf(create.error)];
+  const noCompanies = companies.isSuccess && options.length === 0;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
@@ -81,6 +88,11 @@ function NewForm() {
       <label className={label}>
         Company
         <select className={field} value={company} onChange={(e) => setChosen(e.target.value)}>
+          {companies.isPending && (
+            <option value="" disabled>
+              Loading…
+            </option>
+          )}
           {options.map((c) => (
             <option key={c} value={c}>
               {companyLabel(c)}
@@ -94,9 +106,12 @@ function NewForm() {
           className={field}
           maxLength={100}
           value={author}
-          onChange={(e) => setAuthorText(e.target.value)}
+          onChange={(e) => {
+            setTyped(e.target.value);
+          }}
         />
       </label>
+      {noCompanies && <p className="text-sm text-muted">No companies configured.</p>}
       <Button type="submit" variant="primary" disabled={!canSubmit}>
         Start article
       </Button>
