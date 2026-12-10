@@ -50,7 +50,7 @@ const field =
 const label = "flex flex-col gap-1.5 text-sm font-semibold text-ink";
 const hintCls = "text-[13px] font-normal text-muted";
 const card = "flex flex-col gap-4 rounded-xl border border-border bg-surface px-7 py-6";
-const h2 = "font-display text-xl font-bold";
+const h2 = "font-heading text-xl font-bold";
 
 export function SettingsForm() {
   const settings = useSettings();

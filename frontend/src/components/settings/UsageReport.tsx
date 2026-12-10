@@ -19,7 +19,7 @@ export function UsageReport({ month: initial }: { month?: string }) {
 
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-border bg-surface px-7 py-6">
-      <h2 className="font-display text-xl font-bold">Spend</h2>
+      <h2 className="font-heading text-xl font-bold">Spend</h2>
       <label className="flex w-fit flex-col gap-1.5 text-[13px] font-semibold text-muted">
         Month
         <input
