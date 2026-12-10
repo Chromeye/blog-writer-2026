@@ -11,7 +11,7 @@ export function Shell({ children }: { children: ReactNode }) {
         className="flex w-full flex-col gap-4 border-r border-border bg-surface p-5 md:w-60 md:shrink-0"
       >
         <Link href="/" className="block pb-2">
-          <Wordmark /> <span className="block pt-1 text-[13px] font-semibold text-muted">Blog Agent</span>
+          <Wordmark /> <span className="block pt-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">Blog Agent</span>
         </Link>
         <Link
           href="/articles/new"
