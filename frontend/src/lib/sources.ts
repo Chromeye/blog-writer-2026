@@ -2,10 +2,34 @@ import type { Source } from "@/api/types";
 
 const heading = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 const item = /^\s*(\d+)[.)]\s+(.*)$/;
-const mdLink = /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/;
 const bareUrl = /https?:\/\/[^\s)>\]]+/;
 
-const norm = (url: string) => url.trim().replace(/\/+$/, "");
+/** The URL of the first `[text](url)` link in a line; parentheses inside the URL must balance. */
+function linkUrl(line: string): string | undefined {
+  const start = line.indexOf("](");
+  if (start < 0) return undefined;
+  let depth = 0;
+  for (let i = start + 2; i < line.length; i++) {
+    const c = line[i];
+    if (c === "(") depth++;
+    else if (c === ")") {
+      if (depth === 0) return line.slice(start + 2, i).trim().replace(/^<|>$/g, "").split(/\s+/)[0];
+      depth--;
+    }
+  }
+  return undefined;
+}
+
+/** A comparison key: scheme, host case, a leading `www.`, the fragment and trailing slashes do not count. */
+function norm(url: string): string {
+  try {
+    const u = new URL(url.trim());
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    return `${host}${u.port ? `:${u.port}` : ""}${u.pathname}${u.search}`.replace(/\/+$/, "");
+  } catch {
+    return url.trim().replace(/#.*$/, "").replace(/\/+$/, "");
+  }
+}
 
 /** The numbered `## Sources` list of an article: `[n]` for each listed URL. */
 function listedUrls(articleMd: string): Map<string, number> {
@@ -20,7 +44,7 @@ function listedUrls(articleMd: string): Map<string, number> {
     if (!inSources) continue;
     const m = item.exec(line);
     if (!m) continue;
-    const url = mdLink.exec(m[2])?.[1] ?? bareUrl.exec(m[2])?.[0];
+    const url = linkUrl(m[2]) ?? bareUrl.exec(m[2])?.[0];
     if (url && !out.has(norm(url))) out.set(norm(url), Number(m[1]));
   }
   return out;

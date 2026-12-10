@@ -48,7 +48,7 @@ function TabBar({ tab, onChange, ids }: { tab: Tab; onChange: (t: Tab) => void; 
           role="tab"
           id={`${ids[t.id]}-tab`}
           aria-selected={tab === t.id}
-          aria-controls={ids[t.id]}
+          aria-controls={tab === t.id ? ids[t.id] : undefined}
           tabIndex={tab === t.id ? 0 : -1}
           onClick={() => onChange(t.id)}
           onKeyDown={onKey}

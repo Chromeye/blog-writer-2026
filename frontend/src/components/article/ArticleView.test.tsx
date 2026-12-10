@@ -129,6 +129,8 @@ describe("ArticleView", () => {
     expect(screen.getByRole("tab", { name: "Edit chat" })).toHaveAttribute("aria-selected", "false");
     const panel = screen.getByRole("tabpanel", { name: "Details" });
     expect(details).toHaveAttribute("aria-controls", panel.id);
+    // The inactive tab's panel is not rendered, so that tab points at nothing.
+    expect(screen.getByRole("tab", { name: "Edit chat" })).not.toHaveAttribute("aria-controls");
     expect(within(panel).getByRole("heading", { name: "Spend by step" })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Tell me what to change…")).not.toBeInTheDocument();
   });

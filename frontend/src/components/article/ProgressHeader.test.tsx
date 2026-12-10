@@ -113,7 +113,7 @@ describe("ProgressHeader", () => {
 });
 
 describe("RunDetails", () => {
-  it("lists the sources found so far, collapsed, linking only http(s) URLs", () => {
+  it("lists the sources found so far, open, linking only http(s) URLs", () => {
     renderDetails({
       status: "researching",
       sources: [
@@ -123,13 +123,13 @@ describe("RunDetails", () => {
     });
     const summary = screen.getByText("Sources found so far (2)");
     const details = summary.closest("details")!;
-    expect(details).not.toHaveAttribute("open");
-    const link = within(details).getByRole("link", { name: "Good", hidden: true });
+    expect(details).toHaveAttribute("open");
+    const link = within(details).getByRole("link", { name: "Good" });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer");
     expect(within(details).getByText("news.example.com · 0.91")).toBeInTheDocument();
     expect(within(details).getByText("Evil")).toBeInTheDocument();
-    expect(within(details).queryByRole("link", { name: "Evil", hidden: true })).not.toBeInTheDocument();
+    expect(within(details).queryByRole("link", { name: "Evil" })).not.toBeInTheDocument();
   });
 
   it("has no sources block before any source is found", () => {

@@ -39,6 +39,31 @@ describe("citedSources", () => {
     expect([...citedSources(md, six).entries()]).toEqual([[six[3].url, 4]]);
   });
 
+  it("reads a link whose URL has balanced parentheses", () => {
+    const wiki = { title: "W", url: "https://en.example.org/wiki/Codec_(video)", score: 0.5 };
+    const md = `## Sources\n\n1. [W](https://en.example.org/wiki/Codec_(video))\n`;
+    expect([...citedSources(md, [wiki]).entries()]).toEqual([[wiki.url, 1]]);
+  });
+
+  it("matches across scheme, host case, www., fragment and trailing slashes", () => {
+    const list = [
+      { title: "A", url: "https://www.a.example.com/p/", score: 0.5 },
+      { title: "B", url: "http://b.example.com/q?x=1", score: 0.5 },
+      { title: "C", url: "https://c.example.com/Path", score: 0.5 },
+    ];
+    const md = [
+      "## Sources",
+      "1. [A](http://A.Example.com/p#section)",
+      "2. [B](https://www.b.example.com/q?x=1/)",
+      "3. [C](https://c.example.com/path)",
+    ].join("\n");
+    // The path stays case-sensitive: C is not matched.
+    expect([...citedSources(md, list).entries()]).toEqual([
+      [list[0].url, 1],
+      [list[1].url, 2],
+    ]);
+  });
+
   it("is empty without a Sources list", () => {
     expect(citedSources("Just text [1].", six).size).toBe(0);
     expect(citedSources("", six).size).toBe(0);

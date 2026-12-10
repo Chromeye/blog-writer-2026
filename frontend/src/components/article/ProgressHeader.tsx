@@ -11,7 +11,7 @@ import { formatCost, formatDate, formatInt } from "@/lib/format";
 import { domainOf } from "@/lib/sources";
 import { badge } from "@/lib/status";
 import { safeHref } from "@/lib/url";
-import { SpendTable } from "./ArticleDetails";
+import { SpendTable } from "./SpendTable";
 import { StageBar } from "./StageBar";
 
 type Props = {
@@ -61,7 +61,7 @@ export function RunDetails({ article }: { article: Article }) {
   return (
     <div className="space-y-3">
       {article.sources.length > 0 && (
-        <details className={block}>
+        <details open className={block}>
           <summary className={summary}>{`Sources found so far (${article.sources.length})`}</summary>
           <ol className="mb-3 flex flex-col gap-2 text-[14px]">
             {article.sources.map((s, i) => {

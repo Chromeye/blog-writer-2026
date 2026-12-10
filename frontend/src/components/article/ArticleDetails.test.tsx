@@ -87,8 +87,10 @@ describe("ArticleDetails", () => {
     expect(within(tiles).getByText("197 960")).toBeInTheDocument();
     expect(within(tiles).getByText("177 300 in · 20 660 out")).toBeInTheDocument();
     expect(within(tiles).getByText("1 839")).toBeInTheDocument();
-    expect(await within(tiles).findByText("words · target 2 000")).toBeInTheDocument();
+    expect(await within(tiles).findByText("words · current target 2 000")).toBeInTheDocument();
     expect(within(tiles).getByText("14 min")).toBeInTheDocument();
+    // completed_at moves on every finished edit pass: the label says "latest".
+    expect(within(tiles).getByText("start to latest completion")).toBeInTheDocument();
   });
 
   it("time is a dash before the first completion", () => {
@@ -134,6 +136,8 @@ describe("ArticleDetails", () => {
     expect(within(m).getByText("local")).toBeInTheDocument();
     const h = screen.getByRole("region", { name: "Run history" });
     expect(within(h).getByText("3 rounds")).toBeInTheDocument();
+    expect(within(h).getByText("Last completed")).toBeInTheDocument();
+    expect(within(h).queryByText("Completed")).not.toBeInTheDocument();
     expect(within(h).getByText("1")).toBeInTheDocument();
   });
 
@@ -146,6 +150,8 @@ describe("ArticleDetails", () => {
     expect(within(items[0]).getByText("[1]")).toBeInTheDocument();
     expect(within(items[0]).getByText("site1.example.com · relevance 0.91")).toBeInTheDocument();
     expect(within(items[1]).getByText("–")).toBeInTheDocument();
+    expect(within(items[0]).getByText("cited, source 1")).toHaveClass("sr-only");
+    expect(within(items[1]).getByText("not cited")).toHaveClass("sr-only");
     expect(within(items[2]).getByText("[2]")).toBeInTheDocument();
     expect(within(items[0]).getByRole("link", { name: "Source 1" })).toHaveAttribute(
       "href",

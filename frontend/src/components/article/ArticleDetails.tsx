@@ -1,35 +1,16 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { ApiError } from "@/api/client";
 import { useArticleUsage, useModels, usageStamp, useSettings } from "@/api/queries";
-import type { Article, ModelInfo, StepUsage } from "@/api/types";
+import type { Article } from "@/api/types";
 import { formatCost, formatDate, formatDuration, formatInt } from "@/lib/format";
 import { citedSources, domainOf } from "@/lib/sources";
 import { safeHref } from "@/lib/url";
-
-const STEP_LABEL: Record<string, string> = {
-  query_gen: "Query generation",
-  query_select: "Query selection",
-  router: "Reply routing",
-  analyser: "Analyser (plan)",
-  writer: "Writer",
-  validator: "Validator",
-};
+import { modelOf, SpendTable, sum, where } from "./SpendTable";
 
 const h2 = "font-heading text-[18px] font-bold";
 const dl = "grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5 text-[14px]";
 const dt = "font-semibold text-muted";
-
-/** The model's label and whether it is local, or its id alone if it is no longer listed. */
-function modelOf(models: ModelInfo[] | undefined, id: string): { label: string; local?: boolean } {
-  const m = models?.find((x) => x.id === id);
-  return m ? { label: m.label, local: m.local } : { label: id };
-}
-
-function where(local: boolean | undefined): string {
-  return local === undefined ? "" : local ? "local" : "cloud";
-}
 
 function LocalTag({ local }: { local: boolean | undefined }) {
   if (local === undefined) return null;
@@ -39,78 +20,6 @@ function LocalTag({ local }: { local: boolean | undefined }) {
     >
       {where(local)}
     </span>
-  );
-}
-
-function errorText(e: unknown): string[] {
-  return e instanceof ApiError ? e.messages : [e instanceof Error ? e.message : String(e)];
-}
-
-function sum(rows: StepUsage[], key: "calls" | "input_tokens" | "output_tokens" | "cost_usd"): number {
-  return rows.reduce((n, r) => n + r[key], 0);
-}
-
-/** Spend per step (model role) and model, with a total row. Live: refetches when the article's totals change. */
-export function SpendTable({ article }: { article: Article }) {
-  const usage = useArticleUsage(article.id, usageStamp(article));
-  const models = useModels();
-  if (usage.isError && !usage.data) {
-    return (
-      <div role="alert" className="text-[14px] text-action-tint-text">
-        {errorText(usage.error).map((m) => (
-          <p key={m}>{m}</p>
-        ))}
-      </div>
-    );
-  }
-  if (!usage.data) return <p className="text-[14px] text-muted">Loading…</p>;
-  const rows = usage.data;
-  if (rows.length === 0) return <p className="text-[14px] text-muted">No model calls yet.</p>;
-  const cell = "px-2 py-2 text-right";
-  return (
-    <div className="space-y-2">
-      <div className="overflow-x-auto">
-        <table aria-label="Spend by step" className="w-full border-collapse text-[14px]">
-          <thead>
-            <tr className="text-left text-[13px] text-muted">
-              <th className="py-1.5 pr-2 font-semibold">Step</th>
-              <th className="px-2 py-1.5 text-right font-semibold">Calls</th>
-              <th className="px-2 py-1.5 text-right font-semibold">Tokens in / out</th>
-              <th className="py-1.5 pl-2 text-right font-semibold">Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const m = modelOf(models.data, r.model_id);
-              return (
-                <tr key={`${r.role}-${r.model_id}`} className="border-t border-border">
-                  <td className="py-2 pr-2">
-                    <div className="font-semibold">{STEP_LABEL[r.role] ?? r.role}</div>
-                    <div className="text-[13px] text-muted">
-                      {m.local === undefined ? m.label : `${m.label} · ${where(m.local)}`}
-                    </div>
-                  </td>
-                  <td className={cell}>{formatInt(r.calls)}</td>
-                  <td className={`${cell} whitespace-nowrap`}>
-                    {`${formatInt(r.input_tokens)} / ${formatInt(r.output_tokens)}`}
-                  </td>
-                  <td className="py-2 pl-2 text-right">{formatCost(r.cost_usd)}</td>
-                </tr>
-              );
-            })}
-            <tr className="border-t-2 border-ink font-bold">
-              <td className="py-2 pr-2">Total</td>
-              <td className={cell}>{formatInt(sum(rows, "calls"))}</td>
-              <td className={`${cell} whitespace-nowrap`}>
-                {`${formatInt(sum(rows, "input_tokens"))} / ${formatInt(sum(rows, "output_tokens"))}`}
-              </td>
-              <td className="py-2 pl-2 text-right">{formatCost(sum(rows, "cost_usd"))}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p className="text-[13px] text-muted">Local models cost $0.00. Edit passes are included.</p>
-    </div>
   );
 }
 
@@ -150,7 +59,7 @@ function Sources({ article }: { article: Article }) {
         <span className="text-[13px] text-muted">{`${article.sources.length} researched · ${cited.size} cited`}</span>
       }
     >
-      <label className="flex min-h-10 items-center gap-2 text-[14px] font-semibold">
+      <label className="flex min-h-11 items-center gap-2 text-[14px] font-semibold">
         <input
           type="checkbox"
           checked={citedOnly}
@@ -168,7 +77,8 @@ function Sources({ article }: { article: Article }) {
               <span
                 className={`min-w-8 flex-none rounded-control py-0.5 text-center text-[13px] font-bold ${n ? "bg-action-tint text-action-tint-text" : "bg-subtle text-muted"}`}
               >
-                {n ? `[${n}]` : "–"}
+                <span aria-hidden="true">{n ? `[${n}]` : "–"}</span>
+                <span className="sr-only">{n ? `cited, source ${n}` : "not cited"}</span>
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 {href ? (
@@ -201,7 +111,7 @@ export function ArticleDetails({ article }: { article: Article }) {
   const thinking = modelOf(models.data, article.thinking_model);
   const fast = modelOf(models.data, article.fast_model);
   const calls = usage.data ? `${formatInt(sum(usage.data, "calls"))} model calls` : "";
-  const target = settings.data ? `words · target ${formatInt(settings.data.word_target)}` : "words";
+  const target = settings.data ? `words · current target ${formatInt(settings.data.word_target)}` : "words";
   return (
     <div className="flex flex-col gap-6">
       <ul aria-label="Totals" className="grid grid-cols-2 gap-2.5">
@@ -215,7 +125,7 @@ export function ArticleDetails({ article }: { article: Article }) {
         <Tile
           label="Time"
           value={article.completed_at ? formatDuration(article.created_at, article.completed_at) : "—"}
-          note="start to first completion"
+          note="start to latest completion"
         />
       </ul>
       <Section title="Spend by step">
@@ -240,7 +150,7 @@ export function ArticleDetails({ article }: { article: Article }) {
         <dl className={dl}>
           <dt className={dt}>Started</dt>
           <dd>{formatDate(article.created_at)}</dd>
-          <dt className={dt}>Completed</dt>
+          <dt className={dt}>Last completed</dt>
           <dd>{article.completed_at ? formatDate(article.completed_at) : "—"}</dd>
           <dt className={dt}>Last change</dt>
           <dd>{formatDate(article.updated_at)}</dd>
