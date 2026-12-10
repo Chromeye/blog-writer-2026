@@ -11,7 +11,7 @@ export class FakeEventSource {
   readyState = FakeEventSource.OPEN;
   closed = false;
   onerror: ((e: Event) => void) | null = null;
-  private listeners = new Map<string, Listener[]>();
+  listeners = new Map<string, Listener[]>();
 
   constructor(url: string) {
     this.url = url;

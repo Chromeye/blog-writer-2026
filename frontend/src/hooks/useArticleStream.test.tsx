@@ -7,18 +7,18 @@ import type { ArticleDetail } from "@/api/types";
 import { FakeEventSource } from "@/test/FakeEventSource";
 import { makeArticle, makeMessage } from "@/test/factories";
 
-function setup() {
+function setup(initialId = "a1") {
   FakeEventSource.instances = [];
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
   const hook = renderHook(
-    () =>
-      useArticleStream("a1", {
+    ({ id }: { id: string }) =>
+      useArticleStream(id, {
         eventSource: (url) => new FakeEventSource(url) as unknown as EventSource,
       }),
-    { wrapper },
+    { wrapper, initialProps: { id: initialId } },
   );
   return { qc, hook, es: FakeEventSource.instances[0] };
 }
@@ -80,5 +80,31 @@ describe("useArticleStream", () => {
     expect(hook.result.current.connection).toBe("closed");
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith({ queryKey: ["article", "a1"] });
+  });
+
+  it("starts clean when the id changes and never writes A's data under B", () => {
+    const { qc, hook, es } = setup();
+    act(() => es.emit("snapshot", detail));
+    act(() => es.emit("progress", { text: "x" }));
+    act(() => es.emit("deleted"));
+    hook.rerender({ id: "b2" });
+    expect(es.closed).toBe(true);
+    const next = FakeEventSource.instances[1];
+    expect(next.url).toBe("http://api.test/api/articles/b2/events");
+    expect(hook.result.current).toEqual({ progress: [], deleted: false, connection: "connecting" });
+    expect(qc.getQueryData(["article", "b2"])).toBeUndefined();
+    const b = { article: makeArticle({ id: "b2" }), messages: [] };
+    act(() => next.emit("snapshot", b));
+    expect(qc.getQueryData(["article", "b2"])).toEqual(b);
+    expect(hook.result.current.connection).toBe("open");
+  });
+
+  it("refetches instead of failing on a malformed event body", () => {
+    const { qc, hook, es } = setup();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    const bad = es as unknown as { listeners: Map<string, ((e: MessageEvent) => void)[]> };
+    act(() => bad.listeners.get("snapshot")![0]({ data: "{not json" } as MessageEvent));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["article", "a1"] });
+    expect(hook.result.current.connection).toBe("connecting");
   });
 });

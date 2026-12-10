@@ -1,12 +1,14 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiUrl } from "@/api/client";
 import type { StreamEvent } from "@/api/types";
 import { applyEvent, type LiveState } from "@/lib/stream";
 
 export type Connection = "open" | "connecting" | "closed";
+
+type View = { id: string; progress: string[]; deleted: boolean; connection: Connection };
 
 const initial: LiveState = { detail: null, progress: [], deleted: false };
 const CLOSED = 2; // EventSource.CLOSED
@@ -23,41 +25,58 @@ export function useArticleStream(
 ): { progress: string[]; deleted: boolean; connection: Connection } {
   const qc = useQueryClient();
   const open = opts.eventSource ?? defaultSource;
-  const [live, dispatch] = useReducer(applyEvent, initial);
-  const [connection, setConnection] = useState<Connection>("connecting");
+  const [view, setView] = useState<View>({ id, progress: [], deleted: false, connection: "connecting" });
 
   useEffect(() => {
+    // State lives in this closure, so it starts fresh for every id.
+    let live = initial;
+    let connection: Connection = "connecting";
+    const publish = () =>
+      setView({ id, progress: live.progress, deleted: live.deleted, connection });
+    publish();
+
     const es = open(apiUrl(`/api/articles/${id}/events`));
-    const handle = (e: StreamEvent) => dispatch(e);
-    const on = <T extends StreamEvent["type"]>(type: T) =>
+    const refetch = () => void qc.invalidateQueries({ queryKey: ["article", id] });
+
+    (["snapshot", "article", "chat", "progress", "deleted"] as const).forEach((type) =>
       es.addEventListener(type, (ev) => {
-        const raw = (ev as MessageEvent<string>).data;
-        const data = raw ? JSON.parse(raw) : undefined;
-        handle({ type, data } as StreamEvent);
-        if (type === "snapshot") setConnection("open");
+        let event: StreamEvent;
+        try {
+          const raw = (ev as MessageEvent<string>).data;
+          event = { type, data: raw ? JSON.parse(raw) : undefined } as StreamEvent;
+        } catch {
+          // A bad body: recover the article over REST rather than stay stale.
+          refetch();
+          return;
+        }
+        const before = live.detail;
+        live = applyEvent(live, event);
+        if (live.detail && live.detail !== before) qc.setQueryData(["article", id], live.detail);
+        if (type === "snapshot") connection = "open";
         if (type === "deleted") {
           es.close();
-          setConnection("closed");
+          connection = "closed";
         }
-      });
-    (["snapshot", "article", "chat", "progress", "deleted"] as const).forEach(on);
+        publish();
+      }),
+    );
     es.onerror = () => {
       if (es.readyState === CLOSED) {
-        setConnection("closed");
+        connection = "closed";
         // One refetch surfaces a 404 for an article that is gone.
-        void qc.invalidateQueries({ queryKey: ["article", id] });
+        refetch();
       } else {
-        setConnection("connecting");
+        connection = "connecting";
       }
+      publish();
     };
     return () => es.close();
     // `open` is a plain factory; a new function each render must not reconnect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, qc]);
 
-  useEffect(() => {
-    if (live.detail) qc.setQueryData(["article", id], live.detail);
-  }, [live.detail, id, qc]);
-
-  return { progress: live.progress, deleted: live.deleted, connection };
+  // Until the effect has run for a new id, show the fresh state, not the old id's.
+  return view.id === id
+    ? { progress: view.progress, deleted: view.deleted, connection: view.connection }
+    : { progress: [], deleted: false, connection: "connecting" };
 }
