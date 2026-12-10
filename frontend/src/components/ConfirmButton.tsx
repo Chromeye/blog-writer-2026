@@ -23,9 +23,11 @@ export function ConfirmButton({
   disabled,
   onConfirm,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [openState, setOpen] = useState(false);
+  // A control that turns disabled while its popover is open closes it and can't confirm.
+  const open = openState && !disabled;
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={(o) => setOpen(o && !disabled)}>
       <Popover.Trigger asChild>
         <Button variant={variant} disabled={disabled}>
           {label}
@@ -43,7 +45,7 @@ export function ConfirmButton({
               variant="primary"
               onClick={() => {
                 setOpen(false);
-                onConfirm();
+                if (!disabled) onConfirm();
               }}
             >
               {confirmLabel}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useUsage } from "@/api/queries";
 import { ApiError } from "@/api/client";
 import { formatCost, formatInt } from "@/lib/format";
@@ -10,11 +10,21 @@ function currentMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+const subscribeNever = () => () => {};
+
+/** The current month on the client; "" on the server (the page is prerendered at build time). */
+function useCurrentMonth(): string {
+  return useSyncExternalStore(subscribeNever, currentMonth, () => "");
+}
+
 const th = "px-3 py-2 text-[13px] font-semibold text-muted";
 
 export function UsageReport({ month: initial }: { month?: string }) {
-  const [month, setMonth] = useState(initial ?? currentMonth);
-  const usage = useUsage(month || undefined);
+  const now = useCurrentMonth();
+  const [picked, setMonth] = useState<string | null>(initial ?? null);
+  const month = picked ?? now;
+  // Nothing to ask for until the client knows the month.
+  const usage = useUsage(month || undefined, month !== "" || picked !== null);
   const data = usage.data;
 
   return (

@@ -70,7 +70,7 @@ export function actions(a: Row, inFlight: boolean): Actions {
   return {
     reply: !busy && idle && (a.status === "needs_input" || a.status === "completed"),
     retry: a.status === "failed" && idle,
-    revert: finished && ["editing", "failed", "needs_input"].includes(a.status) && idle,
+    revert: finished && a.status !== "completed" && a.status !== "cancelled" && idle,
     cancel: !finished && a.status !== "cancelled" && idle,
     delete: !busy && idle,
     download: "article_md" in a ? a.article_md !== "" : a.word_count > 0,

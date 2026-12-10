@@ -18,7 +18,12 @@ export function replyPlaceholder(q: Question | null, armed: Option | null): stri
   return "Reply…";
 }
 
-/** The run failed before it used the user's last reply. */
+/**
+ * The run may have failed before it used the user's last reply: the last message that is not
+ * the backend's own `system` note ("Failed at …") is from the user.
+ */
 export function lostReply(a: Article, messages: ChatMessage[]): boolean {
-  return a.status === "failed" && messages[messages.length - 1]?.role === "user";
+  if (a.status !== "failed") return false;
+  const last = messages.findLast((m) => m.role !== "system");
+  return last?.role === "user";
 }

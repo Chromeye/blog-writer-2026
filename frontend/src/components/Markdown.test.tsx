@@ -21,4 +21,14 @@ describe("Markdown", () => {
     expect(a).toHaveAttribute("target", "_blank");
     expect(a).toHaveAttribute("rel", "noreferrer");
   });
+
+  it("renders images as links, never <img>", () => {
+    const { container } = render(<Markdown>{"![A chart](https://example.com/c.png) ![bad](javascript:alert(1))"}</Markdown>);
+    expect(container.querySelector("img")).toBeNull();
+    const a = screen.getByRole("link", { name: "A chart" });
+    expect(a).toHaveAttribute("href", "https://example.com/c.png");
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(screen.getByText("bad")).toBeInTheDocument();
+  });
 });

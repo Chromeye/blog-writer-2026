@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiUrl } from "@/api/client";
-import type { StreamEvent } from "@/api/types";
+import type { ArticleDetail, StreamEvent } from "@/api/types";
 import { applyEvent, type LiveState } from "@/lib/stream";
 
 export type Connection = "open" | "connecting" | "closed";
@@ -49,8 +49,9 @@ export function useArticleStream(
           refetch();
           return;
         }
-        const before = live.detail;
-        live = applyEvent(live, event);
+        // Build on the query cache: a mutation may have written a newer article there.
+        const before = qc.getQueryData<ArticleDetail>(["article", id]) ?? live.detail;
+        live = applyEvent({ ...live, detail: before }, event);
         if (live.detail && live.detail !== before) qc.setQueryData(["article", id], live.detail);
         if (type === "snapshot") connection = "open";
         if (type === "deleted") {

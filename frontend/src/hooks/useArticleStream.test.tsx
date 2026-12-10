@@ -107,4 +107,25 @@ describe("useArticleStream", () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ["article", "a1"] });
     expect(hook.result.current.connection).toBe("connecting");
   });
+
+  it("a chat event keeps a newer article a mutation wrote", () => {
+    const { qc, es } = setup();
+    act(() => es.emit("snapshot", detail));
+    const newer = makeArticle({ status: "queued", updated_at: "2026-12-10T09:05:00Z" });
+    qc.setQueryData<ArticleDetail>(["article", "a1"], (old) => ({ ...old!, article: newer }));
+    act(() => es.emit("chat", makeMessage({ id: 2 })));
+    const cached = qc.getQueryData<ArticleDetail>(["article", "a1"])!;
+    expect(cached.article).toEqual(newer);
+    expect(cached.messages.map((m) => m.id)).toEqual([1, 2]);
+  });
+
+  it("an article event older than the cached article is ignored; a newer one applies", () => {
+    const { qc, es } = setup();
+    const newer = makeArticle({ status: "failed", updated_at: "2026-12-10T09:05:00Z" });
+    act(() => es.emit("snapshot", { ...detail, article: newer }));
+    act(() => es.emit("article", makeArticle({ status: "queued", updated_at: "2026-12-10T09:04:00Z" })));
+    expect(qc.getQueryData<ArticleDetail>(["article", "a1"])?.article.status).toBe("failed");
+    act(() => es.emit("article", makeArticle({ status: "researching", updated_at: "2026-12-10T09:06:00Z" })));
+    expect(qc.getQueryData<ArticleDetail>(["article", "a1"])?.article.status).toBe("researching");
+  });
 });

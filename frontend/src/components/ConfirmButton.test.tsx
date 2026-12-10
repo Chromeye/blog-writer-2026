@@ -51,4 +51,26 @@ describe("ConfirmButton", () => {
     expect(screen.queryByText("Delete this article for everyone?")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it("closes when it becomes disabled while open, and cannot confirm", async () => {
+    const onConfirm = vi.fn();
+    const user = userEvent.setup();
+    const el = (disabled: boolean) => (
+      <ConfirmButton
+        label="Delete"
+        confirmText="Delete this article for everyone?"
+        confirmLabel="Delete it"
+        disabled={disabled}
+        onConfirm={onConfirm}
+      />
+    );
+    const { rerender } = render(el(false));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    const confirm = screen.getByRole("button", { name: "Delete it" });
+    rerender(el(true));
+    expect(screen.queryByText("Delete this article for everyone?")).not.toBeInTheDocument();
+    // A click that lands on the stale button must not fire.
+    confirm.click();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
 });

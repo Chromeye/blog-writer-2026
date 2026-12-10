@@ -45,11 +45,19 @@ describe("replyPlaceholder", () => {
 
 describe("lostReply", () => {
   const m = (role: string) => ({ id: 1, article_id: "a1", role, author: null, text: "", options: null, chosen_option: null, created_at: "" }) as never;
-  it("only for failed with a last user message", () => {
-    const failed = makeArticle({ status: "failed" });
+  const failed = makeArticle({ status: "failed" });
+  it("failed with the user's reply before the backend's Failed at message", () => {
+    expect(lostReply(failed, [m("agent"), m("user"), m("system")])).toBe(true);
+  });
+  it("failed with the user's reply last (server restart adds no message)", () => {
     expect(lostReply(failed, [m("agent"), m("user")])).toBe(true);
-    expect(lostReply(failed, [m("user"), m("agent")])).toBe(false);
+  });
+  it("not when the agent spoke after the reply", () => {
+    expect(lostReply(failed, [m("user"), m("agent"), m("system")])).toBe(false);
+    expect(lostReply(failed, [m("system")])).toBe(false);
     expect(lostReply(failed, [])).toBe(false);
+  });
+  it("only for failed", () => {
     expect(lostReply(makeArticle({ status: "needs_input" }), [m("user")])).toBe(false);
   });
 });

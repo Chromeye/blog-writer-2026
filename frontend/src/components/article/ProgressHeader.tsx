@@ -9,7 +9,7 @@ import { ArticleActions } from "@/components/ArticleActions";
 import { Badge } from "@/components/Badge";
 import { formatCost, formatDate, formatInt } from "@/lib/format";
 import { domainOf } from "@/lib/sources";
-import { badge } from "@/lib/status";
+import { actions, badge } from "@/lib/status";
 import { safeHref } from "@/lib/url";
 import { SpendTable } from "./SpendTable";
 import { StageBar } from "./StageBar";
@@ -95,7 +95,8 @@ export function RunDetails({ article }: { article: Article }) {
 export function ProgressHeader({ article, inFlight, run }: Props) {
   const [errors, setErrors] = useState<string[]>([]);
   const b = badge(article);
-  const completed = article.status === "completed" && article.article_md !== "";
+  const canDownload = actions(article, inFlight).download;
+  const completed = article.status === "completed" && canDownload;
   return (
     <header className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -107,15 +108,15 @@ export function ProgressHeader({ article, inFlight, run }: Props) {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <ArticleActions article={article} inFlight={inFlight} run={run} onError={setErrors} />
+        {canDownload && (
+          <a href={apiUrl(`/api/articles/${article.id}/export.md`)} download className={linkButton}>
+            Download .md
+          </a>
+        )}
         {completed && (
-          <>
-            <a href={apiUrl(`/api/articles/${article.id}/export.md`)} download className={linkButton}>
-              Download .md
-            </a>
-            <Link href={`/articles/${article.id}/view`} className={linkButton}>
-              Open in Article View
-            </Link>
-          </>
+          <Link href={`/articles/${article.id}/view`} className={linkButton}>
+            Open in Article View
+          </Link>
         )}
       </div>
       {errors.length > 0 && (

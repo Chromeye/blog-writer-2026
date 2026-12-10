@@ -106,6 +106,20 @@ describe("ProgressHeader", () => {
     expect(screen.getByText(/^Completed /)).toBeInTheDocument();
   });
 
+  it("cancelled with text: Download .md, no Article View link", () => {
+    renderHeader({ status: "cancelled", article_md: "# Some text", word_count: 3 });
+    expect(screen.getByRole("link", { name: "Download .md" })).toHaveAttribute(
+      "href",
+      "http://api.test/api/articles/a1/export.md",
+    );
+    expect(screen.queryByRole("link", { name: "Open in Article View" })).toBeNull();
+  });
+
+  it("cancelled without text: no Download", () => {
+    renderHeader({ status: "cancelled" });
+    expect(screen.queryByRole("link", { name: "Download .md" })).toBeNull();
+  });
+
   it("needs_input shows a Paused line", () => {
     renderHeader({ status: "needs_input", stage: 2 });
     expect(screen.getByText(/^Paused /)).toBeInTheDocument();

@@ -128,7 +128,10 @@ function Form({ initial, models }: { initial: AppSettings; models: ModelInfo[] }
           step={n.step}
           required
           value={nums[k]}
-          onChange={(e) => setNums({ ...nums, [k]: e.target.value })}
+          onChange={(e) => {
+            setSaved(false);
+            setNums({ ...nums, [k]: e.target.value });
+          }}
         />
       </label>
     );
@@ -143,7 +146,14 @@ function Form({ initial, models }: { initial: AppSettings; models: ModelInfo[] }
   ) => (
     <label className={label}>
       {text}
-      <select className={field} value={value} onChange={(e) => set(e.target.value)}>
+      <select
+        className={field}
+        value={value}
+        onChange={(e) => {
+          setSaved(false);
+          set(e.target.value);
+        }}
+      >
         {!chosen && <option value={value}>{value}</option>}
         {modelOptions(models, slot).map((m) => (
           <option key={m.id} value={m.id}>

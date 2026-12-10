@@ -93,6 +93,20 @@ describe("SettingsForm", () => {
     expect(await calls("PUT")[0].json()).toEqual({ ...settings, word_target: 2500 });
   });
 
+  it("Saved. clears on the next edit", async () => {
+    const user = renderForm();
+    const words = await screen.findByLabelText(/Article word target/);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    await user.clear(words);
+    await user.type(words, "2500");
+    expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/Fast model/), "loc-b");
+    expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
+  });
+
   it("shows 422 messages and keeps input", async () => {
     putResponse = () =>
       Response.json(

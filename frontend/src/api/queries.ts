@@ -8,6 +8,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError, call } from "@/api/client";
+import { isOlder } from "@/lib/stream";
 import type {
   AppSettings,
   Article,
@@ -68,8 +69,9 @@ export function useSettings() {
   });
 }
 
-export function useUsage(month: string | undefined) {
+export function useUsage(month: string | undefined, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.usage(month),
     queryFn: () => call(api.GET("/api/usage", { params: { query: { month } } })),
   });
@@ -94,14 +96,19 @@ export function usageStamp(a: Article): string {
 }
 
 /**
- * Put the returned article into the cache (keeping its messages) and refresh the list.
- * Returns the list refetch so a mutation settles only once the list shows the new state.
+ * Put the returned article into the cached detail (keeping its messages) and refresh the list.
+ * An article older than the cached one (the stream already moved past it) is not written back.
+ * With no cached detail, none is created (it would show an empty chat): the detail is refetched
+ * when next needed. Returns the list refetch so a mutation settles only once the list shows the new state.
  */
-function writeArticle(qc: QueryClient, a: Article): Promise<void> {
-  qc.setQueryData<ArticleDetail>(keys.article(a.id), (old) => ({
-    article: a,
-    messages: old?.messages ?? [],
-  }));
+export function writeArticle(qc: QueryClient, a: Article): Promise<void> {
+  const key = keys.article(a.id);
+  const old = qc.getQueryData<ArticleDetail>(key);
+  if (old) {
+    if (!isOlder(a, old.article)) qc.setQueryData<ArticleDetail>(key, { ...old, article: a });
+  } else {
+    void qc.invalidateQueries({ queryKey: key });
+  }
   return qc.invalidateQueries({ queryKey: ["articles"] });
 }
 

@@ -50,4 +50,25 @@ describe("UsageReport", () => {
     expect(await screen.findByText("No model calls this month.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
+
+  it("starts with no month (server render), then the current month, and fetches only then", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ month: "x", total_cost_usd: 0, models: [] }));
+    const d = new Date();
+    const now = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const { renderToString } = await import("react-dom/server");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const html = renderToString(
+      <QueryClientProvider client={qc}>
+        <UsageReport />
+      </QueryClientProvider>,
+    );
+    expect(html).not.toContain(now);
+    expect(fetchMock).not.toHaveBeenCalled();
+    renderReport();
+    expect(await screen.findByText("No model calls this month.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Month")).toHaveValue(now);
+    for (const [req] of fetchMock.mock.calls) {
+      expect(new URL((req as Request).url).searchParams.get("month")).toBe(now);
+    }
+  });
 });

@@ -11,7 +11,11 @@ export function FailedBanner({ stage, error, afterCompletion, lostReply }: Props
         {afterCompletion ? "Use Keep previous version above." : "Use Retry from last checkpoint above."}
       </p>
       {lostReply && (
-        <p className="mt-1">Your last reply was not applied. Retry will ask the question again.</p>
+        <p className="mt-1">
+          {afterCompletion
+            ? "If your last reply wasn't applied, use Retry to be asked again, or Keep previous version."
+            : "If your last reply wasn't applied, Retry will ask the question again."}
+        </p>
       )}
     </Banner>
   );

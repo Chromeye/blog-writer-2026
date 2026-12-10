@@ -79,6 +79,18 @@ describe("actions", () => {
     expect(a).toMatchObject({ primary: "retry", revert: false, retry: true, cancel: true });
   });
 
+  it("needs_input with completed_at offers revert, not cancel", () => {
+    expect(actions(makeArticle({ status: "needs_input", completed_at: DONE }), false)).toMatchObject({
+      revert: true, cancel: false,
+    });
+  });
+
+  it("queued with completed_at offers revert, not cancel or delete", () => {
+    expect(actions(makeArticle({ status: "queued", completed_at: DONE }), false)).toMatchObject({
+      revert: true, cancel: false, delete: false,
+    });
+  });
+
   it("needs_input", () => {
     expect(actions(makeArticle({ status: "needs_input" }), false)).toMatchObject({
       reply: true, cancel: true, delete: true, primary: null,

@@ -1,4 +1,4 @@
-import type { ArticleDetail, ChatMessage, StreamEvent } from "@/api/types";
+import type { Article, ArticleDetail, ChatMessage, StreamEvent } from "@/api/types";
 
 export interface LiveState {
   detail: ArticleDetail | null;
@@ -7,6 +7,16 @@ export interface LiveState {
 }
 
 const PROGRESS_KEEP = 50;
+
+/** `next` was written before `cur` (compared as times): it must not replace `cur`. */
+export function isOlder(next: Pick<Article, "updated_at">, cur: Pick<Article, "updated_at">): boolean {
+  return new Date(next.updated_at).getTime() < new Date(cur.updated_at).getTime();
+}
+
+/** The newer of two versions of an article; `next` on a tie. */
+function newer(cur: Article | undefined, next: Article): Article {
+  return cur && isOlder(next, cur) ? cur : next;
+}
 
 /** Unique by `id` (first wins), ordered by `id`. */
 function dedupe(messages: ChatMessage[]): ChatMessage[] {
@@ -20,10 +30,10 @@ export function applyEvent(s: LiveState, e: StreamEvent): LiveState {
     case "snapshot":
       return {
         ...s,
-        detail: { ...e.data, messages: dedupe(e.data.messages) },
+        detail: { article: newer(s.detail?.article, e.data.article), messages: dedupe(e.data.messages) },
       };
     case "article":
-      if (!s.detail) return s;
+      if (!s.detail || isOlder(e.data, s.detail.article)) return s;
       return { ...s, detail: { ...s.detail, article: e.data } };
     case "chat":
       if (!s.detail) return s;

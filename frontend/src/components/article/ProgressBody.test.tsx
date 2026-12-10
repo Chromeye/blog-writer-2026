@@ -162,13 +162,25 @@ describe("ProgressBody", () => {
     expect(screen.getByText("Use Keep previous version above.")).toBeInTheDocument();
   });
 
+  const lost = [
+    makeMessage({ id: 1, role: "agent" }),
+    makeMessage({ id: 2, role: "user" }),
+    makeMessage({ id: 3, role: "system", text: "Failed at Approve plan: Boom" }),
+  ];
+
   it("failed with an unapplied reply says so", () => {
-    show({ status: "failed", failed_stage: 2 }, [
-      makeMessage({ id: 1, role: "agent" }),
-      makeMessage({ id: 2, role: "user" }),
-    ]);
+    show({ status: "failed", failed_stage: 2 }, lost);
     expect(
-      screen.getByText("Your last reply was not applied. Retry will ask the question again."),
+      screen.getByText("If your last reply wasn't applied, Retry will ask the question again."),
+    ).toBeInTheDocument();
+  });
+
+  it("failed after completion with an unapplied reply also names Keep previous version", () => {
+    show({ status: "failed", failed_stage: 4, completed_at: "2026-12-10T10:00:00Z" }, lost);
+    expect(
+      screen.getByText(
+        "If your last reply wasn't applied, use Retry to be asked again, or Keep previous version.",
+      ),
     ).toBeInTheDocument();
   });
 
