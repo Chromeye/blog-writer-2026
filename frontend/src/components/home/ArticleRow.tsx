@@ -38,14 +38,17 @@ export function ArticleRow({ article }: { article: ArticleSummary }) {
         <ArticleActions
           article={article}
           inFlight={inFlight}
-          run={run}
+          run={(p) => {
+            setErrors([]);
+            return run(p);
+          }}
           onError={setErrors}
         />
       </div>
       {errors.length > 0 && (
         <div role="alert" className="text-sm text-action-tint-text">
-          {errors.map((m) => (
-            <p key={m}>{m}</p>
+          {errors.map((m, i) => (
+            <p key={i}>{m}</p>
           ))}
         </div>
       )}

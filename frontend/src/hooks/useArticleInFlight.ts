@@ -4,8 +4,9 @@ import { useCallback, useState } from "react";
 
 /**
  * Tracks requests sent for one article. `inFlight` is true while any promise passed to
- * `run` is pending. The mutations write the returned article into the cache, so by the
- * time `inFlight` clears the status rules already see the new state.
+ * `run` is pending. The mutations settle only after they have written the returned
+ * article into the cache and the article list has refetched, so by the time `inFlight`
+ * clears, both the article screen and the Home rows show the new state.
  */
 export function useArticleInFlight(id: string): {
   inFlight: boolean;

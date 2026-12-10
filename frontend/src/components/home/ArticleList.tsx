@@ -38,6 +38,7 @@ export function ArticleList() {
       </div>
       <ListControls filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       {error && <p role="alert" className="text-sm text-action-tint-text">{error.message}</p>}
+      {!data && !error && <p className="text-muted">Loading articles…</p>}
       {data && data.items.length === 0 && (
         <p className="text-muted">No articles yet. Start one with Start Article.</p>
       )}

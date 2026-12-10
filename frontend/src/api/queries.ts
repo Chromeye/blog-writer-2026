@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -30,6 +31,7 @@ export function useArticles(q: string, sort: Sort) {
     queryFn: () =>
       call<ArticleList>(api.GET("/api/articles", { params: { query: { q: q || undefined, sort } } })),
     refetchInterval: 5000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -69,13 +71,16 @@ export function useUsage(month: string | undefined) {
   });
 }
 
-/** Put the returned article into the cache (keeping its messages) and refresh the list. */
-function writeArticle(qc: QueryClient, a: Article) {
+/**
+ * Put the returned article into the cache (keeping its messages) and refresh the list.
+ * Returns the list refetch so a mutation settles only once the list shows the new state.
+ */
+function writeArticle(qc: QueryClient, a: Article): Promise<void> {
   qc.setQueryData<ArticleDetail>(keys.article(a.id), (old) => ({
     article: a,
     messages: old?.messages ?? [],
   }));
-  void qc.invalidateQueries({ queryKey: ["articles"] });
+  return qc.invalidateQueries({ queryKey: ["articles"] });
 }
 
 function useArticleMutation<V = void>(id: string, run: (v: V) => Promise<Article>) {
@@ -86,6 +91,7 @@ function useArticleMutation<V = void>(id: string, run: (v: V) => Promise<Article
     onError: (e) => {
       if (e instanceof ApiError && e.status === 409) {
         void qc.invalidateQueries({ queryKey: keys.article(id) });
+        void qc.invalidateQueries({ queryKey: ["articles"] });
       }
     },
   });
@@ -132,11 +138,12 @@ export function useDelete(id: string) {
     mutationFn: () => call<unknown>(api.DELETE("/api/articles/{article_id}", path(id))),
     onSuccess: () => {
       qc.removeQueries({ queryKey: keys.article(id) });
-      void qc.invalidateQueries({ queryKey: ["articles"] });
+      return qc.invalidateQueries({ queryKey: ["articles"] });
     },
     onError: (e) => {
       if (e instanceof ApiError && e.status === 409) {
         void qc.invalidateQueries({ queryKey: keys.article(id) });
+        void qc.invalidateQueries({ queryKey: ["articles"] });
       }
     },
   });
