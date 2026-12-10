@@ -997,7 +997,13 @@ async def test_recover_fails_live_rows(make_manager):
     live = await new_article(repo)
     await repo.update_article(live.id, status="researching", stage=1)
     waiting = await new_article(repo, "Robots")
-    question = {"kind": "plan_approval", "stage": 2, "message": "?", "options": []}
+    question = {
+        "kind": "plan_approval",
+        "stage": 2,
+        "message": "?",
+        "options": [],
+        "details": {},
+    }
     await repo.update_article(
         waiting.id, status="needs_input", stage=2, pending_interrupt=question
     )

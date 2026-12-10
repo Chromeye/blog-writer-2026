@@ -1,0 +1,159 @@
+"use client";
+
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { api, ApiError, call } from "@/api/client";
+import type {
+  AppSettings,
+  Article,
+  ArticleDetail,
+  ArticleList,
+  Sort,
+} from "@/api/types";
+
+const keys = {
+  articles: (q: string, sort: Sort) => ["articles", q, sort] as const,
+  article: (id: string) => ["article", id] as const,
+  settings: ["settings"] as const,
+  models: ["models"] as const,
+  companies: ["companies"] as const,
+  usage: (month: string | undefined) => ["usage", month] as const,
+};
+
+export function useArticles(q: string, sort: Sort) {
+  return useQuery({
+    queryKey: keys.articles(q, sort),
+    queryFn: () =>
+      call<ArticleList>(api.GET("/api/articles", { params: { query: { q: q || undefined, sort } } })),
+    refetchInterval: 5000,
+  });
+}
+
+export function useArticle(id: string) {
+  return useQuery({
+    queryKey: keys.article(id),
+    queryFn: () =>
+      call<ArticleDetail>(api.GET("/api/articles/{article_id}", { params: { path: { article_id: id } } })),
+  });
+}
+
+export function useCompanies() {
+  return useQuery({
+    queryKey: keys.companies,
+    queryFn: () => call<string[]>(api.GET("/api/companies")),
+  });
+}
+
+export function useModels() {
+  return useQuery({
+    queryKey: keys.models,
+    queryFn: () => call(api.GET("/api/models")),
+  });
+}
+
+export function useSettings() {
+  return useQuery({
+    queryKey: keys.settings,
+    queryFn: () => call<AppSettings>(api.GET("/api/settings")),
+  });
+}
+
+export function useUsage(month: string | undefined) {
+  return useQuery({
+    queryKey: keys.usage(month),
+    queryFn: () => call(api.GET("/api/usage", { params: { query: { month } } })),
+  });
+}
+
+/** Put the returned article into the cache (keeping its messages) and refresh the list. */
+function writeArticle(qc: QueryClient, a: Article) {
+  qc.setQueryData<ArticleDetail>(keys.article(a.id), (old) => ({
+    article: a,
+    messages: old?.messages ?? [],
+  }));
+  void qc.invalidateQueries({ queryKey: ["articles"] });
+}
+
+function useArticleMutation<V = void>(id: string, run: (v: V) => Promise<Article>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: (a) => writeArticle(qc, a),
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) {
+        void qc.invalidateQueries({ queryKey: keys.article(id) });
+      }
+    },
+  });
+}
+
+const path = (id: string) => ({ params: { path: { article_id: id } } });
+
+export function useCreateArticle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { topic: string; company: string; author: string }) =>
+      call<Article>(api.POST("/api/articles", { body })),
+    onSuccess: (a) => writeArticle(qc, a),
+  });
+}
+
+export function useReply(id: string) {
+  return useArticleMutation(id, (body: { option?: string; text?: string; author?: string }) =>
+    call<Article>(api.POST("/api/articles/{article_id}/reply", { ...path(id), body })),
+  );
+}
+
+export function useRetry(id: string) {
+  return useArticleMutation(id, () =>
+    call<Article>(api.POST("/api/articles/{article_id}/retry", path(id))),
+  );
+}
+
+export function useRevert(id: string) {
+  return useArticleMutation(id, () =>
+    call<Article>(api.POST("/api/articles/{article_id}/revert", path(id))),
+  );
+}
+
+export function useCancel(id: string) {
+  return useArticleMutation(id, () =>
+    call<Article>(api.POST("/api/articles/{article_id}/cancel", path(id))),
+  );
+}
+
+export function useDelete(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => call<unknown>(api.DELETE("/api/articles/{article_id}", path(id))),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: keys.article(id) });
+      void qc.invalidateQueries({ queryKey: ["articles"] });
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) {
+        void qc.invalidateQueries({ queryKey: keys.article(id) });
+      }
+    },
+  });
+}
+
+export function useSaveSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AppSettings) => call<AppSettings>(api.PUT("/api/settings", { body })),
+    onSuccess: (s) => qc.setQueryData(keys.settings, s),
+  });
+}
+
+export function useResetSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => call<AppSettings>(api.POST("/api/settings/reset")),
+    onSuccess: (s) => qc.setQueryData(keys.settings, s),
+  });
+}

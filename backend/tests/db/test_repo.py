@@ -78,7 +78,13 @@ async def test_summary_pending_kind(pool):
     await repo.update_article(
         a.id,
         status="needs_input",
-        pending_interrupt={"kind": "plan_approval", "stage": 2},
+        pending_interrupt={
+            "kind": "plan_approval",
+            "stage": 2,
+            "message": "?",
+            "options": [],
+            "details": {},
+        },
     )
     [s] = await repo.list_articles(None, "date_desc")
     assert s.pending_kind == "plan_approval"
@@ -194,7 +200,17 @@ async def test_fail_interrupted(pool):
             a.id,
             status=status,
             stage=i % 6 + 1,
-            pending_interrupt={"kind": "x"} if status == "queued" else None,
+            pending_interrupt=(
+                {
+                    "kind": "no_queries",
+                    "stage": 1,
+                    "message": "?",
+                    "options": [],
+                    "details": {},
+                }
+                if status == "queued"
+                else None
+            ),
         )
         ids[status] = a.id
     before = {}

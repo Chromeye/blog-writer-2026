@@ -9,5 +9,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     globals: false,
+    // Node cannot build a Request from a relative URL.
+    env: { NEXT_PUBLIC_API_BASE: "http://api.test" },
   },
 });
