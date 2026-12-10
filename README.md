@@ -2,12 +2,23 @@
 
 A LangGraph agent that researches a topic, plans a blog article, writes it in a company's tone of voice and checks it, with a human approving the plan and giving feedback along the way. It runs on any local OpenAI-compatible model server (private by default), with optional cloud models (OpenAI, Claude).
 
-**Status:** design and planning. Nothing is built yet.
+**Status:** the graph package, CLI, API and web UI are built (Plan 4, deployment, is next).
+
+## Run it in dev
+Three processes, each in its own terminal (needs a filled `.env`, see `.env.example`):
+
+```sh
+docker compose -f deploy/docker-compose.yml up -d db                 # Postgres
+cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --workers 1 --timeout-graceful-shutdown 3   # API
+cd frontend && pnpm install && pnpm dev                              # UI at http://localhost:3000
+```
+Details: [API](docs/api.md), [frontend](frontend/README.md).
 
 ## Docs
 - [Phase 1 functionality](functionality_overview.md)
 - [Technical design](docs/plans/2026-12-07-technical-design.md): stack (Next.js, FastAPI + LangGraph, Postgres), graph, human-in-the-loop, API, deployment
 - [Plan 1: graph package + CLI](docs/plans/2026-12-07-plan-1-graph-package.md)
+- [API](docs/api.md) and [frontend](frontend/README.md)
 - [UI design](docs/design/DESIGN.md)
 - [`models.json` field guide](docs/models-json.md)
 

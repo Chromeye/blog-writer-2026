@@ -17,6 +17,10 @@ cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --worke
 - `APP_ENV` is `dev` or `prod` and defaults to `dev`. In `dev` CORS allows `http://localhost:3000` only (for `next dev`); in `prod` CORS is off (the reverse proxy serves UI and API on one origin). Any other value fails startup.
 - `MAX_CONCURRENT_RUNS` (default 2) limits runs using the models at once; further articles show `queued`.
 
+## Frontend
+
+The Next.js client in `frontend/` is generated from this schema. After any API change run `pnpm gen:api` in `frontend/` and commit `openapi.json` and `src/api/schema.d.ts`; the backend test `test_frontend_schema_is_current` fails when they are stale. See `frontend/README.md`.
+
 ## Security
 
 Phase 1 has **no authentication**: LAN only. In the office setup the api container is not published on the host network; only the reverse proxy reaches it, routing `/api/*` to it. Do not expose port 8000 beyond localhost.
