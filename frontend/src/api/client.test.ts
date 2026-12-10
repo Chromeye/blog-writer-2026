@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { ApiError, api, apiUrl, call } from "@/api/client";
-import { pendingQuestion } from "@/api/types";
+import { detailsOf, pendingQuestion } from "@/api/types";
 import type { Article } from "@/api/types";
 
 function respond(status: number, body: string, contentType = "application/json") {
@@ -89,5 +89,34 @@ describe("apiUrl", () => {
   it("is the bare path when the base is empty", () => {
     vi.stubEnv("NEXT_PUBLIC_API_BASE", "");
     expect(apiUrl("/api/x")).toBe("/api/x");
+  });
+});
+
+describe("question narrowing", () => {
+  const plan = {
+    kind: "plan_approval" as const,
+    stage: 2,
+    message: "Approve?",
+    options: [],
+    details: { plan: "P", draft: 1, sources: 3, word_target: 2000 },
+  };
+  const article = { pending_interrupt: plan } as unknown as Article;
+
+  it("narrows details by kind without casts", () => {
+    const q = pendingQuestion(article);
+    if (q?.kind === "plan_approval") {
+      expectTypeOf(q.details.plan).toBeString();
+      expect(q.details.plan).toBe("P");
+    } else {
+      throw new Error("expected plan_approval");
+    }
+  });
+
+  it("detailsOf returns the kind's details type", () => {
+    const q = pendingQuestion(article);
+    if (q?.kind !== "plan_approval") throw new Error("expected plan_approval");
+    const d = detailsOf(q);
+    expectTypeOf(d.word_target).toBeNumber();
+    expect(d.sources).toBe(3);
   });
 });

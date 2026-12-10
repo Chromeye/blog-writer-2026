@@ -64,15 +64,23 @@ export type DetailsByKind = {
   finished: FinishedDetails;
 };
 
+/** A pending question whose `details` type follows its `kind`. */
+export type Question = {
+  [K in QuestionKind]: Omit<PendingQuestion, "kind" | "details"> & {
+    kind: K;
+    details: DetailsByKind[K];
+  };
+}[QuestionKind];
+
 /** The question's `details`, typed by its `kind`. */
 export function detailsOf<K extends QuestionKind>(
-  q: PendingQuestion & { kind: K },
+  q: Extract<Question, { kind: K }>,
 ): DetailsByKind[K] {
   return q.details as DetailsByKind[K];
 }
 
-export function pendingQuestion(a: Article): PendingQuestion | null {
-  return a.pending_interrupt ?? null;
+export function pendingQuestion(a: Article): Question | null {
+  return (a.pending_interrupt as Question | null) ?? null;
 }
 
 export type StreamEvent =
