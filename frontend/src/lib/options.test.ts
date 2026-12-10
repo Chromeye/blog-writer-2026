@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import type { Question } from "@/api/types";
+import { makeArticle } from "@/test/factories";
+import { lostReply, replyPlaceholder, visibleOptions } from "./options";
+
+const opt = (id: string, extra = {}) => ({ id, label: id, ...extra });
+const q = (kind: string, options: ReturnType<typeof opt>[], extra = {}) =>
+  ({ kind, stage: 1, message: "", options, details: {}, ...extra }) as unknown as Question;
+
+describe("visibleOptions", () => {
+  it("keeps approve on a plan", () => {
+    expect(visibleOptions(q("plan_approval", [opt("approve")])).map((o) => o.id)).toEqual(["approve"]);
+  });
+  it("drops cancel", () => {
+    const o = visibleOptions(q("no_relevant_results", [opt("change_topic"), opt("retry"), opt("lower_cutoff"), opt("cancel")]));
+    expect(o.map((x) => x.id)).toEqual(["change_topic", "retry", "lower_cutoff"]);
+  });
+  it.each([["write", false], ["write_with_feedback", false], ["analyser", true]])(
+    "empty_output at %s keeps retry_no_thinking: %s",
+    (retry_node, keeps) => {
+      const ids = visibleOptions(q("empty_output", [opt("retry"), opt("retry_no_thinking"), opt("cancel")], { retry_node })).map((o) => o.id);
+      expect(ids.includes("retry_no_thinking")).toBe(keeps);
+    },
+  );
+  it("finished has none", () => {
+    expect(visibleOptions(q("finished", [opt("cancel")]))).toEqual([]);
+    expect(visibleOptions(q("finished", [opt("approve")]))).toEqual([]);
+  });
+});
+
+describe("replyPlaceholder", () => {
+  const ct = opt("change_topic", { needs_text: true });
+  const ov = opt("override", { needs_text: true });
+  it.each([
+    [q("no_queries", []), ct, "New topic…"],
+    [q("validator_empty", []), ov, "Your feedback for the writer…"],
+    [q("plan_approval", []), null, "Feedback on the plan…"],
+    [q("finished", []), null, "Tell me what to change…"],
+    [q("max_cycles", []), null, "Reply…"],
+    [null, null, "Reply…"],
+  ])("%#", (question, armed, text) => {
+    expect(replyPlaceholder(question, armed)).toBe(text);
+  });
+});
+
+describe("lostReply", () => {
+  const m = (role: string) => ({ id: 1, article_id: "a1", role, author: null, text: "", options: null, chosen_option: null, created_at: "" }) as never;
+  it("only for failed with a last user message", () => {
+    const failed = makeArticle({ status: "failed" });
+    expect(lostReply(failed, [m("agent"), m("user")])).toBe(true);
+    expect(lostReply(failed, [m("user"), m("agent")])).toBe(false);
+    expect(lostReply(failed, [])).toBe(false);
+    expect(lostReply(makeArticle({ status: "needs_input" }), [m("user")])).toBe(false);
+  });
+});
