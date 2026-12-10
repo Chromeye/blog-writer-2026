@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!frontend/.env.development
 deploy/models.json
 
 # Internal / local-only material (contains internal hosts or research content)
