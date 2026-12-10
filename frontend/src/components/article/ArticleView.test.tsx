@@ -1,0 +1,131 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Article, ArticleDetail, ChatMessage } from "@/api/types";
+import { FakeEventSource } from "@/test/FakeEventSource";
+import { makeArticle, makeMessage } from "@/test/factories";
+import { ArticleView } from "./ArticleView";
+
+const fetchMock = vi.fn();
+let loadResponse: () => Response;
+
+const detail = (article: Article, messages: ChatMessage[] = []): ArticleDetail => ({ article, messages });
+
+const finishedQuestion = {
+  kind: "finished",
+  stage: 6,
+  message: "The article is completed. Tell me what to change.",
+  options: [],
+  details: {},
+};
+
+const completed = (o: Partial<Article> = {}) =>
+  makeArticle({
+    title: "Streaming in 2027",
+    status: "completed",
+    stage: 6,
+    article_md: "# Heading in body\n\nThe body text.",
+    word_count: 1234,
+    cost_usd: 0.42,
+    completed_at: "2026-12-10T10:00:00Z",
+    pending_interrupt: finishedQuestion,
+    ...o,
+  } as Partial<Article>);
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  fetchMock.mockReset();
+  localStorage.clear();
+  localStorage.setItem("blogAgent.author", "Nick");
+  loadResponse = () =>
+    new Response(JSON.stringify(detail(completed(), [makeMessage({ id: 1, text: "Done." })])), { status: 200 });
+  fetchMock.mockImplementation(async (req: Request) =>
+    req.method === "GET" ? loadResponse() : new Response(JSON.stringify(makeArticle()), { status: 200 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+function renderView() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <ArticleView id="a1" eventSource={(url) => new FakeEventSource(url) as unknown as EventSource} />
+    </QueryClientProvider>,
+  );
+  return userEvent.setup();
+}
+
+const source = () => FakeEventSource.instances[0];
+
+describe("ArticleView", () => {
+  it("renders title, meta, body and the Download link", async () => {
+    renderView();
+    expect(await screen.findByRole("heading", { level: 1, name: "Streaming in 2027" })).toBeInTheDocument();
+    expect(screen.getByText("The body text.")).toBeInTheDocument();
+    expect(screen.getByText(/1 234 words/)).toBeInTheDocument();
+    expect(screen.getByText(/Streameye/)).toBeInTheDocument();
+    expect(screen.getByText(/\$0\.42/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download .md" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/api\/articles\/a1\/export\.md$/),
+    );
+    expect(screen.getByRole("link", { name: "← All articles" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("button", { name: "Cancel article" })).not.toBeInTheDocument();
+  });
+
+  it("opens the chat from the Edit article toggle and posts the reply", async () => {
+    const user = renderView();
+    const toggle = await screen.findByRole("button", { name: "Edit article" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByPlaceholderText("Tell me what to change…")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await user.type(screen.getByPlaceholderText("Tell me what to change…"), "Shorter intro");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await waitFor(() => {
+      const post = fetchMock.mock.calls.map((c) => c[0] as Request).find((r) => r.method === "POST");
+      expect(post?.url).toMatch(/\/api\/articles\/a1\/reply$/);
+    });
+    const post = fetchMock.mock.calls.map((c) => c[0] as Request).find((r) => r.method === "POST")!;
+    expect(await post.json()).toEqual({ text: "Shorter intro", author: "Nick" });
+  });
+
+  it("shows the editing badge and Keep previous version, not Cancel, and opens the chat", async () => {
+    renderView();
+    await screen.findByRole("heading", { level: 1, name: "Streaming in 2027" });
+    await waitFor(() => expect(FakeEventSource.instances.length).toBe(1));
+    act(() =>
+      source().emit(
+        "snapshot",
+        detail(completed({ status: "editing", edit_round: 1, pending_interrupt: null, progress_note: "Reviewer pass 1 of up to 2." })),
+      ),
+    );
+    expect(await screen.findByText("Editing · round 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep previous version" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel article" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit article" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Reviewer pass 1 of up to 2.")).toBeInTheDocument();
+  });
+
+  it("closes the chat with its close button", async () => {
+    const user = renderView();
+    await user.click(await screen.findByRole("button", { name: "Edit article" }));
+    await user.click(screen.getByRole("button", { name: "Close chat" }));
+    expect(screen.getByRole("button", { name: "Edit article" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("says an unfinished article isn't finished and links to its screen", async () => {
+    loadResponse = () => new Response(JSON.stringify(detail(makeArticle({ status: "writing" }))), { status: 200 });
+    renderView();
+    expect(await screen.findByText("This article isn't finished yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open the article/i })).toHaveAttribute("href", "/articles/a1");
+    expect(screen.queryByRole("link", { name: "Download .md" })).not.toBeInTheDocument();
+  });
+
+  it("shows the deleted notice on a 404", async () => {
+    loadResponse = () => new Response(JSON.stringify({ detail: "Not found" }), { status: 404 });
+    renderView();
+    expect(await screen.findByText("This article was deleted.")).toBeInTheDocument();
+  });
+});
