@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, Ref } from "react";
 import type { Option } from "@/api/types";
 
 const MAX = 10_000;
@@ -9,6 +9,9 @@ export function ReplyBox({
   onSend,
   placeholder,
   disabled,
+  sending,
+  busy,
+  inputRef,
   armed,
   onDisarm,
   errors,
@@ -17,7 +20,13 @@ export function ReplyBox({
   onChange: (v: string) => void;
   onSend: () => void;
   placeholder: string;
+  /** Nothing can be sent now. */
   disabled: boolean;
+  /** A reply is on its way: the box stays mounted (keeps focus) but is read-only. */
+  sending: boolean;
+  /** The graph is running: show the hint. */
+  busy: boolean;
+  inputRef: Ref<HTMLTextAreaElement>;
   armed: Option | null;
   onDisarm: () => void;
   errors: string[];
@@ -51,7 +60,9 @@ export function ReplyBox({
           aria-label="Reply"
           value={value}
           maxLength={MAX}
-          disabled={disabled}
+          ref={inputRef}
+          disabled={disabled && !sending}
+          readOnly={sending}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
@@ -76,13 +87,13 @@ export function ReplyBox({
           {value.length} / {MAX}
         </span>
       ) : null}
-      {disabled ? (
+      {busy ? (
         <span className="text-[13px] text-muted">The agent is working. You can reply when it asks.</span>
       ) : null}
       {errors.length > 0 ? (
         <div role="alert" className="flex flex-col gap-0.5 text-[13px] text-action-tint-text">
-          {errors.map((m) => (
-            <span key={m}>{m}</span>
+          {errors.map((m, i) => (
+            <span key={i}>{m}</span>
           ))}
         </div>
       ) : null}

@@ -91,8 +91,12 @@ describe("ChatPanel", () => {
   });
 
   it("sends one reply on a double click", async () => {
+    let finish!: () => void;
+    replyResponse = () =>
+      new Promise<Response>((res) => (finish = () => res(new Response(JSON.stringify(makeArticle()), { status: 200 }))));
     const user = renderChat(planArticle(), planMessages());
     await user.dblClick(screen.getByRole("button", { name: "Approve plan" }));
+    finish();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(await lastBody()).toEqual({ option: "approve", author: "Nick" });
     expect((posts()[0][0] as Request).url).toContain("/api/articles/a1/reply");
@@ -193,5 +197,47 @@ describe("ChatPanel", () => {
     ]);
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry without thinking" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the options present but disabled while a reply is in flight, enabled again after a failure", async () => {
+    let finish!: (r: Response) => void;
+    replyResponse = () => new Promise<Response>((res) => (finish = res));
+    const user = renderChat(noRelevantArticle(), noRelevantMessages());
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change topic and retry…" })).toBeDisabled();
+    expect(screen.queryByText("The agent is working. You can reply when it asks.")).not.toBeInTheDocument();
+    finish(new Response(JSON.stringify({ detail: "Nope" }), { status: 409 }));
+    expect(await screen.findByText("Nope")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("returns focus to the reply box after a failed send", async () => {
+    replyResponse = async () => new Response(JSON.stringify({ detail: "Nope" }), { status: 409 });
+    const user = renderChat(planArticle(), planMessages());
+    await user.type(screen.getByLabelText("Reply"), "Tweak it{Enter}");
+    expect(await screen.findByText("Nope")).toBeInTheDocument();
+    expect(screen.getByLabelText("Reply")).toHaveFocus();
+  });
+
+  it("drops an arming when the question changes", async () => {
+    const qc = new QueryClient();
+    const ui = (a: Article, m: ChatMessage[]) => (
+      <QueryClientProvider client={qc}>
+        <Harness article={a} messages={m} />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(ui(noRelevantArticle(), noRelevantMessages()));
+    await user.click(screen.getByRole("button", { name: "Change topic and retry…" }));
+    expect(screen.getByPlaceholderText("New topic…")).toBeInTheDocument();
+    const q2 = { ...noRelevant, kind: "no_queries" };
+    rerender(
+      ui(makeArticle({ status: "needs_input", pending_interrupt: q2 as never }), [
+        makeMessage({ id: 5, role: "agent", text: "Again", options: q2.options }),
+      ]),
+    );
+    expect(screen.getByPlaceholderText("Reply…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Stop:/ })).not.toBeInTheDocument();
   });
 });

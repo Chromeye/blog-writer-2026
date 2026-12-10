@@ -27,18 +27,22 @@ export function ChatPanel({
   const reply = useReply(article.id);
   const stored = useStoredAuthor();
   const [text, setText] = useState("");
-  const [armedId, setArmedId] = useState<string | null>(null);
+  const [armedState, setArmedState] = useState<{ id: string; key: string } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const sending = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
 
   const sorted = [...messages].sort((a, b) => a.id - b.id);
   const can = actions(article, inFlight).reply;
   const question = pendingQuestion(article);
   const options = question ? visibleOptions(question) : [];
-  const armed = options.find((o) => o.id === armedId) ?? null;
+  // An arming belongs to the question it was made on.
+  const questionKey = question ? `${question.kind}:${options.map((o) => o.id).join(",")}` : "";
+  const armed =
+    armedState && armedState.key === questionKey ? (options.find((o) => o.id === armedState.id) ?? null) : null;
   const lastAgent = sorted.findLast((m) => m.role === "agent");
-  const showButtons = can && question !== null;
+  const showButtons = question !== null;
   const busyNow = isBusy(article);
   const working = busyNow && sorted.at(-1)?.role !== "agent";
 
@@ -56,6 +60,7 @@ export function ChatPanel({
       return true;
     } catch (e) {
       setErrors(e instanceof ApiError ? e.messages : ["Something went wrong"]);
+      input.current?.focus();
       return false;
     } finally {
       sending.current = false;
@@ -64,7 +69,8 @@ export function ChatPanel({
 
   async function pick(o: Option) {
     if (o.needs_text) {
-      setArmedId((id) => (id === o.id ? null : o.id));
+      setErrors([]);
+      setArmedState(armed?.id === o.id ? null : { id: o.id, key: questionKey });
       return;
     }
     await send({ option: o.id });
@@ -76,7 +82,7 @@ export function ChatPanel({
     const ok = await send(armed ? { option: armed.id, text: t } : { text: t });
     if (ok) {
       setText("");
-      setArmedId(null);
+      setArmedState(null);
     }
   }
 
@@ -111,7 +117,7 @@ export function ChatPanel({
         {sorted.map((m, i) => (
           <ChatBubble key={m.id} message={m} chosen={chosenLabel(i)}>
             {showButtons && m.id === lastAgent?.id && options.length > 0 ? (
-              <OptionButtons options={options} armedId={armed?.id ?? null} disabled={inFlight} onPick={pick} />
+              <OptionButtons options={options} armedId={armed?.id ?? null} disabled={inFlight || !can} onPick={pick} />
             ) : null}
           </ChatBubble>
         ))}
@@ -119,12 +125,21 @@ export function ChatPanel({
       </div>
       <ReplyBox
         value={text}
-        onChange={setText}
+        onChange={(v) => {
+          setErrors([]);
+          setText(v);
+        }}
+        inputRef={input}
         onSend={submit}
         placeholder={replyPlaceholder(question, armed)}
         disabled={!can}
+        sending={inFlight}
+        busy={busyNow}
         armed={armed}
-        onDisarm={() => setArmedId(null)}
+        onDisarm={() => {
+          setErrors([]);
+          setArmedState(null);
+        }}
         errors={errors}
       />
     </aside>
