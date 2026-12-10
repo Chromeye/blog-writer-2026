@@ -29,7 +29,7 @@ All paths are under `/api`.
 |---|---|---|
 | `GET /health` | 200 `{"status":"ok"}` | 503 `{"status":"db_unreachable"}` |
 | `GET /models` | 200 enabled models (`id`, `label`, `local`, `use_for`) | |
-| `GET /companies` | 200 list of company names (tone-sample folders) | |
+| `GET /companies` | 200 list of company names (the tone-sample folder names, lower case, e.g. `streameye`) | |
 | `GET /settings` | 200 | |
 | `PUT /settings` | 200 saved settings | 422 (`detail` is a list, as for field validation) |
 | `POST /settings/reset` | 200 default settings | |
@@ -53,6 +53,25 @@ All 422 responses share FastAPI's shape: `detail` is a list of `{loc, msg, type}
 
 A reply body is `{"option": "<option id>", "text": "...", "author": "..."}`: `option` or `text` (or both) is required; `text` is at most 10 000 characters. Free text with no option is feedback. Options come from the article's `pending_interrupt.options`; an option marked `needs_text` also needs `text`.
 
+### Replying: examples
+
+Read what the article is waiting for, then answer with one of its options:
+
+```sh
+API=http://localhost:8000/api
+ID=<article-id>
+curl -sS $API/articles/$ID | jq '.article.pending_interrupt | {kind, message, options}'
+
+# an option
+curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"option": "approve"}'
+# free text (plan feedback, or feedback on a finished article)
+curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"text": "Shorter introduction."}'
+# an option that needs text
+curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"option": "change_topic", "text": "New topic"}'
+```
+
+Option ids: `approve`, `change_topic` (needs text), `retry`, `retry_no_thinking`, `lower_cutoff`, `write_anyway`, `one_more_round`, `override` (needs text), `finish`, `cancel`. Each question offers only some of them; one the question does not offer is a 422. Use `-sS` in `curl` examples: plain `-s` hides errors.
+
 ## Event stream
 
 `GET /articles/{id}/events` sends Server-Sent Events:
@@ -73,15 +92,15 @@ Every 15 seconds without events the server sends the comment `: ping`. If a clie
 
 ```sh
 API=http://localhost:8000/api
-curl -s $API/health
-curl -s $API/companies
-curl -s $API/models
+curl -sS $API/health
+curl -sS $API/companies
+curl -sS $API/models
 ```
 
 Create an article (copy `id` from the response):
 
 ```sh
-curl -s -X POST $API/articles -H 'Content-Type: application/json' \
+curl -sS -X POST $API/articles -H 'Content-Type: application/json' \
   -d '{"topic": "Latest open-source video codecs", "company": "<company>", "author": "<name>"}'
 ```
 
@@ -94,38 +113,38 @@ curl -N $API/articles/<article-id>/events
 When `status` is `needs_input` and `pending_interrupt.kind` is `plan_approval`, `plan_md` holds the plan. Approve it, or send feedback as text to have the plan rewritten:
 
 ```sh
-curl -s -X POST $API/articles/<article-id>/reply -H 'Content-Type: application/json' \
+curl -sS -X POST $API/articles/<article-id>/reply -H 'Content-Type: application/json' \
   -d '{"option": "approve"}'
 
-curl -s -X POST $API/articles/<article-id>/reply -H 'Content-Type: application/json' \
+curl -sS -X POST $API/articles/<article-id>/reply -H 'Content-Type: application/json' \
   -d '{"text": "Focus more on licensing, drop the hardware section."}'
 ```
 
 The run then writes and validates by itself. When `status` is `completed`, read the article and export it:
 
 ```sh
-curl -s $API/articles/<article-id>
+curl -sS $API/articles/<article-id>
 curl -s -OJ $API/articles/<article-id>/export.md
 ```
 
 Feedback on a completed article starts another editing pass (same reply call, text only):
 
 ```sh
-curl -s -X POST $API/articles/<article-id>/reply -H 'Content-Type: application/json' \
+curl -sS -X POST $API/articles/<article-id>/reply -H 'Content-Type: application/json' \
   -d '{"text": "Shorten the introduction."}'
 ```
 
 Other calls:
 
 ```sh
-curl -s -X POST $API/articles/<article-id>/retry          # status failed: continue from the last checkpoint
-curl -s -X POST $API/articles/<article-id>/cancel         # not for completed articles (409)
-curl -s -X DELETE $API/articles/<article-id>              # 204
-curl -s "$API/articles?q=codec&sort=title_asc"
-curl -s $API/settings
-curl -s -X PUT $API/settings -H 'Content-Type: application/json' -d '<the object from GET /settings, edited>'
-curl -s -X POST $API/settings/reset
-curl -s "$API/usage?month=2026-12"
+curl -sS -X POST $API/articles/<article-id>/retry          # status failed: continue from the last checkpoint
+curl -sS -X POST $API/articles/<article-id>/cancel         # not for completed articles (409)
+curl -sS -X DELETE $API/articles/<article-id>              # 204
+curl -sS "$API/articles?q=codec&sort=title_asc"
+curl -sS $API/settings
+curl -sS -X PUT $API/settings -H 'Content-Type: application/json' -d '<the object from GET /settings, edited>'
+curl -sS -X POST $API/settings/reset
+curl -sS "$API/usage?month=2026-12"
 ```
 
 Models are fixed per article when it is created (from the settings at that moment). Changing settings later affects new articles only.
