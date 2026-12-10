@@ -5,10 +5,13 @@ from uuid import uuid4
 
 import pytest
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 
 from blog_agent.db.models import Article
 from blog_agent.db.repo import Repo
+from blog_agent.graph.hitl import NO_REPLY
 from blog_agent.llm.registry import ModelChoice
+from blog_agent.llm.types import LLMOutputError
 from blog_agent.runs.events import EventBus
 from blog_agent.runs.manager import (
     INTERRUPTED,
@@ -16,6 +19,7 @@ from blog_agent.runs.manager import (
     BadReply,
     Conflict,
     RunManager,
+    _Run,
     stage_after_reply,
 )
 from tests.fakes import (
@@ -1002,6 +1006,357 @@ async def test_recover_fails_live_rows(make_manager):
     assert (live.status, live.error) == ("failed", INTERRUPTED)
     assert (live.failed_stage, live.pending_interrupt) == (1, None)
     assert await repo.get_article(waiting.id) == before
+
+
+# --- revert: keep the previous version ------------------------------------------------
+
+PASS = ok("_PASS_")
+OLD = {"text": "OLD FEEDBACK", "author": "Ana"}
+NEW = {"text": "NEW FEEDBACK", "author": "Ana"}
+KEPT = "Kept the previous version."
+
+
+class BlockingWriterLLM(FakeLLM):
+    """A FakeLLM whose writer calls numbered in `block` (from 1) wait forever.
+
+    `entered` is set when a blocked call starts waiting. A blocked call takes nothing
+    from the script.
+    """
+
+    def __init__(self, llm_script: dict, block: set[int]) -> None:
+        super().__init__(llm_script)
+        self.block = block
+        self.writer_calls = 0
+        self.entered = asyncio.Event()
+
+    async def call(self, role, messages, *, schema=None, thinking=None):
+        if role == "writer":
+            self.writer_calls += 1
+            if self.writer_calls in self.block:
+                self.entered.set()
+                await asyncio.Event().wait()
+        return await super().call(role, messages, schema=schema, thinking=thinking)
+
+
+async def edit_pass(m, repo, article_id, feedback):
+    """Send feedback on a completed article and wait for the pass to end."""
+    await asyncio.wait_for(m.reply(article_id, dict(feedback)), TIMEOUT)
+    await finish(m, article_id)
+    return await repo.get_article(article_id)
+
+
+async def failed_pass(m, repo, article_id=None):
+    """A completed article (or `article_id`'s) whose edit pass failed in the writer."""
+    if article_id is None:
+        article_id = (await completed_article(m, repo)).id
+    a = await edit_pass(m, repo, article_id, OLD)
+    assert a.status == "failed" and a.completed_at is not None
+    return a
+
+
+async def revert(m, article_id):
+    return await asyncio.wait_for(m.revert(article_id), TIMEOUT)
+
+
+async def reverted(m, repo, article_id):
+    """Revert, check the returned row, wait for the run; return the settled row."""
+    out = await revert(m, article_id)
+    assert (out.status, out.pending_interrupt, out.progress_note) == (
+        "queued",
+        None,
+        "",
+    )
+    assert (out.error, out.failed_stage) == (None, None)
+    await finish(m, article_id)
+    return await repo.get_article(article_id)
+
+
+def assert_finished(a, text="ARTICLE"):
+    assert (a.status, a.stage, a.article_md) == ("completed", 6, text)
+    assert a.pending_interrupt["kind"] == "finished"
+    assert (a.error, a.failed_stage) == (None, None)
+
+
+async def test_revert_after_failed_pass_restores_the_finished_article(make_manager):
+    llm = FakeLLM(script(writer=[ok("ARTICLE"), RuntimeError("boom")]))
+    m, repo, _ = make_manager(llm=llm)
+    a = await failed_pass(m, repo)
+    assert a.error is not None
+    calls = len(llm.calls)
+
+    a = await reverted(m, repo, a.id)
+
+    assert_finished(a)
+    assert len(llm.calls) == calls  # no model call
+    msgs = await repo.messages(a.id)
+    assert ("system", KEPT) in [(x.role, x.text) for x in msgs]
+    assert msgs[-1].role == "agent" and msgs[-1].text == a.pending_interrupt["message"]
+    assert not m.is_running(a.id)
+
+
+async def test_feedback_after_revert_reaches_the_writer_alone(make_manager):
+    llm = FakeLLM(
+        script(
+            writer=[ok("ARTICLE"), RuntimeError("boom"), ok("ARTICLE NEW")],
+            validator=[PASS, PASS],
+        )
+    )
+    m, repo, _ = make_manager(llm=llm)
+    a = await failed_pass(m, repo)
+    await reverted(m, repo, a.id)
+
+    a = await edit_pass(m, repo, a.id, NEW)
+
+    last_writer = [c for c in llm.calls if c[0] == "writer"][-1]
+    assert "NEW FEEDBACK" in str(last_writer[2])
+    assert "OLD FEEDBACK" not in str(last_writer[2])
+    assert_finished(a, "ARTICLE NEW")
+
+
+async def test_revert_a_pass_stopped_at_the_validator_question(make_manager):
+    m, repo, _ = make_manager(
+        script(
+            writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+            validator=[PASS, LLMOutputError("validator")],
+        )
+    )
+    a = await completed_article(m, repo)
+    a = await edit_pass(m, repo, a.id, OLD)
+    assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "validator_empty")
+    assert a.completed_at is not None and a.article_md == "ARTICLE 2"
+
+    a = await reverted(m, repo, a.id)
+
+    assert_finished(a)
+
+
+async def test_revert_after_two_finished_passes_lands_on_the_second(make_manager):
+    m, repo, _ = make_manager(
+        script(
+            writer=[ok("ARTICLE"), ok("ARTICLE 2"), RuntimeError("boom")],
+            validator=[PASS, PASS],
+        )
+    )
+    a = await completed_article(m, repo)
+    a = await edit_pass(m, repo, a.id, {"text": "first"})
+    assert_finished(a, "ARTICLE 2")
+    await failed_pass(m, repo, a.id)
+
+    a = await reverted(m, repo, a.id)
+
+    assert_finished(a, "ARTICLE 2")
+    assert a.edit_round == 2  # two edit passes were started; a revert keeps the count
+
+
+async def test_revert_then_fail_then_revert_again(make_manager):
+    m, repo, _ = make_manager(
+        script(writer=[ok("ARTICLE"), RuntimeError("boom"), RuntimeError("boom 2")])
+    )
+    a = await failed_pass(m, repo)
+    assert_finished(await reverted(m, repo, a.id))
+    await failed_pass(m, repo, a.id)  # the finished checkpoint is now a fork
+
+    a = await reverted(m, repo, a.id)
+
+    assert_finished(a)
+    texts = [x.text for x in await repo.messages(a.id)]
+    assert texts.count(KEPT) == 2
+
+
+async def test_revert_while_a_pass_is_running_never_cancels_or_fails_the_article(
+    make_manager,
+):
+    llm = BlockingWriterLLM(
+        script(writer=[ok("ARTICLE"), ok("ARTICLE NEW")], validator=[PASS, PASS]),
+        block={2},
+    )
+    m, repo, bus = make_manager(llm=llm)
+    a = await completed_article(m, repo)
+    await asyncio.wait_for(m.reply(a.id, dict(OLD)), TIMEOUT)
+    await asyncio.wait_for(llm.entered.wait(), TIMEOUT)
+    old_task = m._tasks[a.id]
+    assert (await repo.get_article(a.id)).status == "editing"
+
+    async with bus.subscribe(a.id) as q:
+        a = await reverted(m, repo, a.id)
+        events = drain(q)
+
+    assert old_task.cancelled()
+    assert_finished(a)
+    assert a.status != "cancelled"
+    statuses = {d["status"] for k, d in events if k == "article"}
+    assert statuses == {"queued", "completed"}
+    texts = [x.text for x in await repo.messages(a.id)]
+    assert not any(INTERRUPTED in t for t in texts)
+    assert "Cancelled." not in texts
+    # A new edit pass works.
+    a = await edit_pass(m, repo, a.id, NEW)
+    assert_finished(a, "ARTICLE NEW")
+
+
+async def test_revert_works_after_the_model_was_removed(make_manager):
+    models = {
+        "think-a": ep("think-a", use_for=["thinking"]),
+        "fast-a": ep("fast-a", use_for=["fast"]),
+    }
+    m, repo, _ = make_manager(
+        script(writer=[ok("ARTICLE"), RuntimeError("boom")]), models=models
+    )
+    a = await failed_pass(m, repo)
+    models.pop("think-a")  # gone from models.json; the run context can't be built
+
+    assert_finished(await reverted(m, repo, a.id))
+
+    # Any pass that needs the model fails, and Retry fails the same way ...
+    a = await edit_pass(m, repo, a.id, NEW)
+    assert a.status == "failed"
+    await m.retry(a.id)
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "failed"
+    # ... but the revert still puts the finished article back.
+    assert_finished(await reverted(m, repo, a.id))
+
+
+async def test_revert_conflicts(make_manager):
+    m, repo, _ = make_manager(script(writer=[ok("ARTICLE"), RuntimeError("boom")]))
+
+    async def refused(article_id, message):
+        before = await repo.get_article(article_id)
+        with pytest.raises(Conflict, match=message):
+            await revert(m, article_id)
+        after = await repo.get_article(article_id)
+        assert (after.status, after.updated_at) == (before.status, before.updated_at)
+        assert not m.is_running(article_id)
+
+    # Never finished: waiting at plan approval.
+    a = await at_plan_approval(m, repo)
+    await refused(a.id, "Nothing to revert: the article has not finished yet")
+    # Completed: nothing to go back from.
+    await approve(m, a.id)
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "completed"
+    await refused(a.id, "The article is already at its last finished version")
+    # Cancelled.
+    c = await new_article(repo, "Drones")
+    await repo.update_article(c.id, status="cancelled", completed_at=datetime.now(UTC))
+    await refused(c.id, "The article is already cancelled")
+    # Finished once by the row, but its thread has no finished checkpoint.
+    x = await new_article(repo, "Robots")
+    await repo.update_article(
+        x.id,
+        status="failed",
+        error="boom",
+        failed_stage=4,
+        completed_at=datetime.now(UTC),
+    )
+    await refused(x.id, "There is no finished version to go back to")
+    with pytest.raises(KeyError):
+        await m.revert(uuid4())
+
+    # Two reverts at once: one goes through.
+    await failed_pass(m, repo, a.id)
+    results = await asyncio.wait_for(
+        asyncio.gather(m.revert(a.id), m.revert(a.id), return_exceptions=True), TIMEOUT
+    )
+    assert sum(isinstance(r, Conflict) for r in results) == 1
+    assert sum(isinstance(r, Article) for r in results) == 1
+    await finish(m, a.id)
+    assert_finished(await repo.get_article(a.id))
+    texts = [x.text for x in await repo.messages(a.id)]
+    assert texts.count(KEPT) == 1
+
+
+async def test_no_command_is_ever_sent_with_a_checkpoint_id(make_manager, monkeypatch):
+    m, repo, _ = make_manager(
+        script(
+            writer=[ok("ARTICLE"), RuntimeError("boom"), ok("ARTICLE NEW")],
+            validator=[PASS, PASS],
+        )
+    )
+    sent: list[tuple] = []
+    original = m._graph.astream
+
+    def spy(graph_input, config, **kw):
+        sent.append((graph_input, config))
+        return original(graph_input, config, **kw)
+
+    monkeypatch.setattr(m._graph, "astream", spy)
+    a = await failed_pass(m, repo)
+    await reverted(m, repo, a.id)
+    assert_finished(await edit_pass(m, repo, a.id, NEW), "ARTICLE NEW")
+
+    at_checkpoint = [(i, c) for i, c in sent if c["configurable"].get("checkpoint_id")]
+    assert at_checkpoint  # the revert addressed the finished checkpoint
+    assert all(i is None for i, _ in at_checkpoint)
+    assert any(isinstance(i, Command) for i, _ in sent)  # replies were sent too
+
+
+async def test_stream_refuses_a_command_with_a_checkpoint_id(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await new_article(repo)
+    config = {"configurable": {"thread_id": str(a.id), "checkpoint_id": "x"}}
+    run = _Run(a.id, article=a)
+    with pytest.raises(RuntimeError, match="Never resume a command from a checkpoint"):
+        await m._stream(run, make_ctx(), Command(resume=NO_REPLY), config)
+
+
+async def test_shutdown_after_a_revert_still_marks_the_next_run_interrupted(
+    make_manager,
+):
+    llm = BlockingWriterLLM(script(writer=[ok("ARTICLE")]), block={2, 3})
+    m, repo, _ = make_manager(llm=llm)
+    a = await completed_article(m, repo)
+    # A running pass, reverted (its task is cancelled for the revert).
+    await asyncio.wait_for(m.reply(a.id, dict(OLD)), TIMEOUT)
+    await asyncio.wait_for(llm.entered.wait(), TIMEOUT)
+    assert_finished(await reverted(m, repo, a.id))
+    # A new pass, running when the server stops.
+    llm.entered.clear()
+    await asyncio.wait_for(m.reply(a.id, dict(NEW)), TIMEOUT)
+    await asyncio.wait_for(llm.entered.wait(), TIMEOUT)
+
+    await asyncio.wait_for(m.shutdown(), TIMEOUT)
+
+    a = await repo.get_article(a.id)
+    assert (a.status, a.error) == ("failed", INTERRUPTED)
+    last = (await repo.messages(a.id))[-1]
+    assert last.role == "system" and last.text.endswith(INTERRUPTED)
+
+
+async def test_shutdown_during_a_revert_that_stopped_a_pass_marks_it_interrupted(
+    make_manager, monkeypatch
+):
+    llm = BlockingWriterLLM(script(writer=[ok("ARTICLE")]), block={2})
+    m, repo, _ = make_manager(llm=llm)
+    a = await completed_article(m, repo)
+    await asyncio.wait_for(m.reply(a.id, dict(OLD)), TIMEOUT)
+    await asyncio.wait_for(llm.entered.wait(), TIMEOUT)
+    # The revert's own run (the one addressed at a checkpoint) hangs.
+    reached = asyncio.Event()
+    original = m._graph.astream
+
+    async def stuck():
+        reached.set()
+        await asyncio.Event().wait()
+        yield  # pragma: no cover
+
+    def spy(graph_input, config, **kw):
+        if config["configurable"].get("checkpoint_id"):
+            return stuck()
+        return original(graph_input, config, **kw)
+
+    monkeypatch.setattr(m._graph, "astream", spy)
+    assert (await revert(m, a.id)).status == "queued"
+    await asyncio.wait_for(reached.wait(), TIMEOUT)
+
+    await asyncio.wait_for(m.shutdown(), TIMEOUT)
+
+    a = await repo.get_article(a.id)
+    assert (a.status, a.error) == ("failed", INTERRUPTED)
+    # After the restart, the revert can be asked for again.
+    monkeypatch.undo()
+    m2, _, _ = make_manager(llm=llm)
+    assert_finished(await reverted(m2, repo, a.id))
 
 
 @pytest.mark.parametrize(

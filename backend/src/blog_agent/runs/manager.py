@@ -8,7 +8,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -29,6 +29,7 @@ from blog_agent.graph.hitl import (
 from blog_agent.llm.registry import ModelChoice, ModelEntry, RegistryError, call_cost
 from blog_agent.llm.types import LLMOutputError, Usage
 from blog_agent.runs.events import EventBus
+from blog_agent.runs.revert import finished_checkpoint
 from blog_agent.runs.settings import run_params, settings_from_data
 from blog_agent.runs.stages import (
     EVENT_STAGE,
@@ -53,6 +54,7 @@ ContextFactory = Callable[[RunParams, ModelChoice], RunContext]
 NO_RESULT = "The run ended without a result"
 INTERRUPTED = "Interrupted by a server restart"
 CANCELLED = "Cancelled."
+KEPT_PREVIOUS = "Kept the previous version."
 MAX_REPLY_CHARS = 10_000
 
 
@@ -147,6 +149,37 @@ def _check_cancellable(article: Article) -> None:
         raise Conflict("A completed article cannot be cancelled")
 
 
+def _check_revertable(article: Article) -> None:
+    if article.completed_at is None:
+        raise Conflict("Nothing to revert: the article has not finished yet")
+    if article.status == "completed":
+        raise Conflict("The article is already at its last finished version")
+    if article.status == "cancelled":
+        raise Conflict("The article is already cancelled")
+
+
+class _Unusable:
+    """Stands in for a service a revert must not use: any attribute access fails."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __getattr__(self, attr: str) -> Any:
+        raise AssertionError(f"a revert must not use {self._name}")
+
+
+def _inert_context(params: RunParams) -> RunContext:
+    """The context of a revert: it calls no model, search, fetcher or tone library."""
+    return RunContext(
+        params=params,
+        llm=_Unusable("llm"),  # type: ignore[arg-type]
+        search=_Unusable("search"),  # type: ignore[arg-type]
+        fetcher=_Unusable("fetcher"),  # type: ignore[arg-type]
+        tone=_Unusable("tone"),  # type: ignore[arg-type]
+        today=date.today(),
+    )
+
+
 class RunManager:
     def __init__(
         self,
@@ -169,6 +202,7 @@ class RunManager:
         # Why a task was cancelled. Neither: the server is stopping.
         self._deleting: set[UUID] = set()
         self._cancelling: set[UUID] = set()
+        self._reverting: set[UUID] = set()
 
     # --- public ----------------------------------------------------------------------
 
@@ -301,6 +335,49 @@ class RunManager:
         finally:
             self._busy.discard(article_id)
 
+    async def revert(self, article_id: UUID) -> Article:
+        """Put an article back to its last finished version (keep previous version).
+
+        Stops a running edit pass first. The run this schedules makes no model call:
+        it re-asks the `finished` question from the newest checkpoint that asked it.
+        """
+        self._reserve(article_id)
+        # Taken before the first await, as in cancel().
+        task = self._tasks.get(article_id)
+        try:
+            article = await self._repo.get_article(article_id)
+            if article is None:
+                raise KeyError(article_id)
+            _check_revertable(article)
+            if task is not None:
+                # The cancelled run writes nothing (`_on_task_cancelled`).
+                self._reverting.add(article_id)
+                task.cancel()
+                await asyncio.wait({task})
+                # At once: a later stop of the revert's own run must still fail it.
+                self._reverting.discard(article_id)
+                article = await self._repo.get_article(article_id)
+                if article is None:
+                    raise KeyError(article_id)
+                # The pass may have finished before the cancel reached it.
+                _check_revertable(article)
+            config = await finished_checkpoint(self._graph, article_id)
+            if config is None:
+                raise Conflict("There is no finished version to go back to")
+            article = await self._update(
+                article_id,
+                status="queued",
+                pending_interrupt=None,
+                error=None,
+                failed_stage=None,
+                progress_note="",
+            )
+            await self._say(article_id, "system", KEPT_PREVIOUS)
+            self._schedule(article_id, None, config)
+            return article
+        finally:
+            self._release(article_id, task)
+
     async def recover(self) -> int:
         """At startup: no run is live, so fail the rows that say otherwise."""
         return await self._repo.fail_interrupted()
@@ -340,12 +417,17 @@ class RunManager:
         if task is None or task.done():
             self._cancelling.discard(article_id)
             self._deleting.discard(article_id)
+            self._reverting.discard(article_id)
 
-    def _schedule(self, article_id: UUID, graph_input: Any) -> None:
+    def _schedule(
+        self, article_id: UUID, graph_input: Any, config: dict | None = None
+    ) -> None:
+        """Start a run. `config` (a checkpoint's) is only given by a revert."""
         if self.is_running(article_id):
             raise Conflict("The article is already running")
         task = asyncio.create_task(
-            self._run(article_id, graph_input), name=f"article-run-{article_id}"
+            self._run(article_id, graph_input, config),
+            name=f"article-run-{article_id}",
         )
         self._tasks[article_id] = task
         # A callback, not a `finally` in `_run`: it also runs for a task cancelled
@@ -358,12 +440,15 @@ class RunManager:
         if article_id not in self._busy:
             self._cancelling.discard(article_id)
             self._deleting.discard(article_id)
+            self._reverting.discard(article_id)
 
-    async def _run(self, article_id: UUID, graph_input: Any) -> None:
+    async def _run(
+        self, article_id: UUID, graph_input: Any, config: dict | None = None
+    ) -> None:
         """The body of each task. Never raises, except CancelledError."""
         run = _Run(article_id)
         try:
-            await self._drive(run, graph_input)
+            await self._drive(run, graph_input, config)
         except asyncio.CancelledError:
             # Plain awaits: nothing calls cancel() twice on a task (requests reserve
             # the article; shutdown skips tasks already being cancelled).
@@ -391,14 +476,24 @@ class RunManager:
             return
         if run.id in self._deleting:
             return  # the row is about to go: write nothing
+        if run.id in self._reverting:
+            return  # the revert writes the row next: write nothing
         if run.id in self._cancelling:
             await self._mark_cancelled(run.id)
         else:
             await self._fail(run, INTERRUPTED)
 
-    async def _drive(self, run: _Run, graph_input: Any) -> None:
+    async def _drive(
+        self, run: _Run, graph_input: Any, config: dict | None = None
+    ) -> None:
         run.article = await self._repo.get_article(run.id)
         if run.article is None:
+            return
+        if config is not None:
+            # A revert calls no model: it takes no slot, and needs neither settings
+            # nor the article's models, so it works after a model was removed.
+            await self._stream(run, _inert_context(RunParams()), graph_input, config)
+            await self._settle(run)
             return
         if self._slots.locked():
             # Always written (and published), even if the row already reads queued,
@@ -417,10 +512,23 @@ class RunManager:
             await self._stream(run, ctx, graph_input)
             await self._settle(run)
 
-    async def _stream(self, run: _Run, ctx: RunContext, graph_input: Any) -> None:
+    async def _stream(
+        self,
+        run: _Run,
+        ctx: RunContext,
+        graph_input: Any,
+        config: dict | None = None,
+    ) -> None:
+        if config is None:
+            config = _config(run.id)
+        if isinstance(graph_input, Command) and config["configurable"].get(
+            "checkpoint_id"
+        ):
+            # LangGraph would replay the reply stored there and drop this one.
+            raise RuntimeError("Never resume a command from a checkpoint id")
         async for _ns, mode, chunk in self._graph.astream(
             graph_input,
-            _config(run.id),
+            config,
             context=ctx,
             stream_mode=["updates", "custom"],
             subgraphs=True,
