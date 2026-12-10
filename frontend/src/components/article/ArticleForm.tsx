@@ -1,12 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { Article } from "@/api/types";
 import { ApiError } from "@/api/client";
 import { useCompanies, useCreateArticle } from "@/api/queries";
 import { Button } from "@/components/Button";
-import { getAuthor, setAuthor } from "@/lib/author";
+import { useStoredAuthor } from "@/hooks/useStoredAuthor";
+import { setAuthor } from "@/lib/author";
 import { companyLabel } from "@/lib/format";
 
 type Props = { mode: "new" } | { mode: "readonly"; article: Article };
@@ -38,16 +39,13 @@ function ReadonlyFields({ article }: { article: Article }) {
   );
 }
 
-const subscribeNever = () => () => {};
-
 function NewForm() {
   const router = useRouter();
   const companies = useCompanies();
   const create = useCreateArticle();
   const [topic, setTopic] = useState("");
   const [chosen, setChosen] = useState("");
-  // Server snapshot is "" so the server HTML and the first client render match; the stored name follows.
-  const stored = useSyncExternalStore(subscribeNever, getAuthor, () => "");
+  const stored = useStoredAuthor();
   const [typed, setTyped] = useState<string | null>(null);
   const author = typed ?? stored;
 
