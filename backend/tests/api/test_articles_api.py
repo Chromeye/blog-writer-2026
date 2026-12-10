@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from tests.fakes import script
+from tests.fakes import ok, script
 
 pytestmark = pytest.mark.pg
 
@@ -228,3 +228,45 @@ async def test_list_counters_and_404(make_client):
             assert r.status_code == 404, (method, path)
         assert (await c.get("/api/articles/not-a-uuid")).status_code == 422
         assert (await c.get(f"/api/articles/{a}/export.md")).status_code == 409
+
+
+async def test_revert_returns_202_and_restores_the_finished_article(make_client):
+    llm_script = script(
+        writer=[ok("ARTICLE"), RuntimeError("boom")], validator=[ok("_PASS_")]
+    )
+    async with make_client(llm_script) as (c, deps):
+        aid = await completed(c, deps)
+        r = await c.post(
+            f"/api/articles/{aid}/reply",
+            json={"text": "Shorter please", "author": "Ana"},
+        )
+        assert r.status_code == 202
+        await settle(deps, aid)
+        assert (await detail(c, aid))["article"]["status"] == "failed"
+
+        r = await c.post(f"/api/articles/{aid}/revert")
+        assert r.status_code == 202 and r.json()["status"] == "queued"
+        await settle(deps, aid)
+        a = (await detail(c, aid))["article"]
+        assert a["status"] == "completed" and a["article_md"] == "ARTICLE"
+        assert a["pending_interrupt"]["kind"] == "finished"
+
+
+async def test_revert_conflicts_and_not_found(make_client):
+    async with make_client(script()) as (c, deps):
+        r = await c.post(f"/api/articles/{uuid4()}/revert")
+        assert r.status_code == 404 and isinstance(r.json()["detail"], str)
+        aid = await at_plan(c, deps)
+        r = await c.post(f"/api/articles/{aid}/revert")
+        assert r.status_code == 409 and isinstance(r.json()["detail"], str)
+
+    async with make_client(script()) as (c, deps):
+        aid = await completed(c, deps)
+        r = await c.post(f"/api/articles/{aid}/revert")
+        assert r.status_code == 409 and isinstance(r.json()["detail"], str)
+
+
+async def test_revert_is_in_the_openapi_schema(make_client):
+    async with make_client() as (c, _deps):
+        paths = (await c.get("/openapi.json")).json()["paths"]
+        assert "post" in paths["/api/articles/{article_id}/revert"]

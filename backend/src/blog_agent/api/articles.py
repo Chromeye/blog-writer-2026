@@ -1,4 +1,4 @@
-"""Article endpoints: list, create, read, reply, retry, cancel, delete, export."""
+"""Article endpoints: list, create, read, reply, retry, revert, cancel, delete, export."""
 
 import json
 import logging
@@ -128,6 +128,18 @@ async def retry(article_id: UUID, deps: Deps) -> Article:
     await _article(deps, article_id)
     try:
         return await deps.manager.retry(article_id)
+    except KeyError:
+        raise _not_found() from None
+    except Conflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/articles/{article_id}/revert", status_code=202)
+async def revert(article_id: UUID, deps: Deps) -> Article:
+    """Put a finished article that was being edited back at its last finished version."""
+    await _article(deps, article_id)
+    try:
+        return await deps.manager.revert(article_id)
     except KeyError:
         raise _not_found() from None
     except Conflict as exc:

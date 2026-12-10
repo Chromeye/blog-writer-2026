@@ -33,6 +33,7 @@
 9. **Token spend and cost.** Every model attempt (retries and failed runs too) records role, model, input and output tokens and its cost in an `llm_calls` table.
    - Prices live in `models.json` as two fields per model: `price_in_per_mtok` and `price_out_per_mtok` (USD per million tokens). They are required when `local` is false and optional for local models, which cost 0.
    - The article and the list carry token and cost totals. `GET /api/usage?month=YYYY-MM` gives the month's totals per model, for the cost-tagged Bedrock key's monthly check.
+10. **Revert endpoint added** (owner decision 2026-12-10): `POST /api/articles/{id}/revert` ("Keep previous version") puts an article back at its last finished version. Design: `docs/plans/2026-12-09-keep-previous-version-design.md`.
 
 ## Global Constraints
 

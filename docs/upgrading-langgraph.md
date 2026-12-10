@@ -20,6 +20,7 @@ Behaviour test: `backend/tests/graph/test_revert_behaviour.py`. Manager-level te
 3. Run `uv run pytest tests/test_langgraph_pin.py`. It FAILS on the version mismatch. That failure is the signal; do not edit `TESTED_VERSIONS` yet.
 4. Run `uv run pytest -m "pg and not live" tests/graph/test_revert_behaviour.py tests/runs/test_manager.py`. If these pass, the mechanism still works: go to step 6.
 5. If a behaviour test fails, read which assertion broke and map it to the list in section 2. Adapt `finished_checkpoint` in `backend/src/blog_agent/runs/revert.py` and the revert path in `backend/src/blog_agent/runs/manager.py` (`revert`, `_stream`), and re-run. If no working recipe exists on the new version, fall back to approach B in the design doc (write the finished state back with `aupdate_state`; known cost: abandoned feedback stays in the writer's chat context) or stay on the old pin. Do not merge an upgrade with a failing behaviour test.
+   Also note: the revert's inert context (`_inert_context` in `backend/src/blog_agent/runs/manager.py`) raises `AssertionError` on attribute access. If a LangGraph release starts probing the run context (`getattr`, `hasattr`, `deepcopy`), the revert tests will fail; adapt the inert context then.
 6. Run the full suite (`uv run pytest -q`) and `uv run pytest -m "pg and not live" -q`. Then set `TESTED_VERSIONS` to the new versions, update the "Last verified" line below, and commit pins, lock file and constant together in one commit.
 
 ## 4. Last verified

@@ -39,10 +39,13 @@ All paths are under `/api`.
 | `GET /articles/{id}` | 200 `{article, messages}` | 404 |
 | `POST /articles/{id}/reply` | 202 the updated article | 404; 409 not waiting for a reply, or already running; 422 reply does not fit the question |
 | `POST /articles/{id}/retry` | 202 the article, queued again | 404; 409 not failed, or already running |
+| `POST /articles/{id}/revert` | 202 the article, queued; it ends `completed` at its last finished version | 404; 409 never finished, already at its finished version, already cancelled, or another request is working on it |
 | `POST /articles/{id}/cancel` | 200 the cancelled article | 404; 409 already cancelled or completed (`completed_at` set) |
 | `DELETE /articles/{id}` | 204 (stops the run, removes thread, row and chat) | 404; 409 another request is working on it |
 | `GET /articles/{id}/export.md` | 200 Markdown with front matter, as an attachment (`filename` is ASCII, `filename*` keeps a non-ASCII title) | 404; 409 no article text yet |
 | `GET /articles/{id}/events` | 200 `text/event-stream` | 404 |
+
+Revert needs no model (it works even if the article's model was removed from `models.json`) and keeps the abandoned chat lines.
 
 All 422 responses share FastAPI's shape: `detail` is a list of `{loc, msg, type}`. The 404 and 409 responses have a string `detail`.
 
