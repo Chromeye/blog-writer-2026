@@ -4,16 +4,25 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const links = [
-  { href: "/", label: "Articles" },
-  { href: "/settings", label: "Settings" },
+  {
+    href: "/",
+    label: "Articles",
+    // The list and every article screen, but not the new-article screen.
+    isActive: (p: string) => p === "/" || (p.startsWith("/articles/") && p !== "/articles/new"),
+  },
+  {
+    href: "/settings",
+    label: "Settings",
+    isActive: (p: string) => p === "/settings" || p.startsWith("/settings/"),
+  },
 ];
 
 export function NavLinks() {
   const pathname = usePathname();
   return (
     <>
-      {links.map(({ href, label }) => {
-        const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+      {links.map(({ href, label, isActive }) => {
+        const active = isActive(pathname);
         return (
           <Link
             key={href}

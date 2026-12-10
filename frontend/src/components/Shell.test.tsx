@@ -1,9 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/settings" }));
+let pathname = "/settings";
+vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
 import { Shell } from "./Shell";
+
+const current = (name: string) =>
+  screen.getByRole("link", { name }).getAttribute("aria-current") === "page";
 
 describe("Shell", () => {
   it("renders the wordmark and product name", () => {
@@ -37,5 +41,21 @@ describe("Shell", () => {
     expect(screen.getByRole("link", { name: "Articles" })).not.toHaveAttribute(
       "aria-current",
     );
+  });
+
+  it.each([
+    ["/", true, false],
+    ["/articles/abc", true, false],
+    ["/articles/abc/view", true, false],
+    ["/articles/new", false, false],
+    ["/settings", false, true],
+    ["/settings/models", false, true],
+    ["/settingsX", false, false],
+  ])("nav highlight on %s", (path, articles, settings) => {
+    pathname = path;
+    render(<Shell>content</Shell>);
+    expect(current("Articles")).toBe(articles);
+    expect(current("Settings")).toBe(settings);
+    pathname = "/settings";
   });
 });
