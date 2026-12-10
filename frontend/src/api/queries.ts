@@ -40,6 +40,8 @@ export function useArticle(id: string) {
     queryKey: keys.article(id),
     queryFn: () =>
       call<ArticleDetail>(api.GET("/api/articles/{article_id}", { params: { path: { article_id: id } } })),
+    // A 404 is not transient: show the deleted notice at once.
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   });
 }
 

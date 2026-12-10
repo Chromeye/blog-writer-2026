@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@/api/client";
 import { useArticle } from "@/api/queries";
+import { Button } from "@/components/Button";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { useArticleInFlight } from "@/hooks/useArticleInFlight";
 import { useArticleStream } from "@/hooks/useArticleStream";
@@ -38,14 +39,44 @@ export function ArticleScreen({
   const query = useArticle(id);
   const { progress, deleted, connection } = useArticleStream(id, { eventSource });
   const { inFlight, run } = useArticleInFlight(id);
+  const loaded = query.data !== undefined;
   const title = query.data?.article.title;
+  // "Reconnecting…" only makes sense after the stream has been up once.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (connection === "open" && !wasOpen) setWasOpen(true);
 
   useEffect(() => {
-    if (title) document.title = title;
-  }, [title]);
+    if (!loaded) return;
+    document.title = title || "Article";
+    return () => {
+      document.title = "Chromeye X · Blog Agent";
+    };
+  }, [loaded, title]);
 
   if (deleted || (query.error instanceof ApiError && query.error.status === 404)) {
     return <Deleted />;
+  }
+  if (!query.data && query.isError) {
+    const messages = query.error instanceof ApiError ? query.error.messages : [query.error.message];
+    return (
+      <div role="alert" className={`${panel} space-y-3`}>
+        <p className="text-[15px] font-semibold text-ink">Couldn&apos;t load this article.</p>
+        {messages.map((m) => (
+          <p key={m} className="text-[14px] text-muted">
+            {m}
+          </p>
+        ))}
+        <div className="flex items-center gap-4">
+          <Button variant="primary" onClick={() => void query.refetch()}>Retry</Button>
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center text-[15px] font-semibold text-link underline"
+          >
+            ← All articles
+          </Link>
+        </div>
+      </div>
+    );
   }
   if (!query.data) {
     return (
@@ -61,7 +92,12 @@ export function ArticleScreen({
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <section aria-label="Progress" className={`${panel} space-y-6`}>
-        {connection === "connecting" && <p className="text-[13px] text-muted">Reconnecting…</p>}
+        {connection === "connecting" && wasOpen && (
+          <p className="text-[13px] text-muted">Reconnecting…</p>
+        )}
+        {connection === "closed" && (
+          <p className="text-[13px] text-muted">Live updates stopped. Reload the page to continue.</p>
+        )}
         <ProgressHeader article={article} inFlight={inFlight} run={run} />
         <LiveProgress article={article} progress={progress} />
         <ProgressBody article={article} messages={messages} />

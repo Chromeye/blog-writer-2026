@@ -124,6 +124,84 @@ describe("ArticleScreen", () => {
     expect(await screen.findByText("This article was deleted.")).toBeInTheDocument();
   });
 
+  it("a failed load shows the error, Retry and a link back", async () => {
+    loadResponse = () => new Response(JSON.stringify({ detail: "Database is down" }), { status: 500 });
+    const user = renderScreen();
+    expect(await screen.findByText("Couldn't load this article.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText("Database is down")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "← All articles" })).toHaveAttribute("href", "/");
+    loadResponse = () => new Response(JSON.stringify(detail(makeArticle({ title: "Back again" }))), { status: 200 });
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Back again" })).toBeInTheDocument();
+  });
+
+  it("a network failure on load shows the same error", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    renderScreen();
+    expect(await screen.findByText("Couldn't load this article.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("does not show Reconnecting before the first snapshot", async () => {
+    renderScreen();
+    await screen.findByRole("status", { name: "Loading article" }).catch(() => {});
+    await waitFor(() => expect(FakeEventSource.instances.length).toBe(1));
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+  });
+
+  it("says live updates stopped when the stream closes", async () => {
+    renderScreen();
+    await snapshot(makeArticle());
+    act(() => source().fail(FakeEventSource.CLOSED));
+    expect(
+      await screen.findByText("Live updates stopped. Reload the page to continue."),
+    ).toBeInTheDocument();
+  });
+
+  it("recovers from a reconnect with a new snapshot", async () => {
+    renderScreen();
+    await snapshot(makeArticle({ status: "researching" }), []);
+    act(() => {
+      source().emit("chat", makeMessage({ id: 1, text: "Msg one" }));
+      source().emit("chat", makeMessage({ id: 2, text: "Msg two" }));
+    });
+    await screen.findByText("Msg two");
+    act(() => source().fail(FakeEventSource.CONNECTING));
+    expect(await screen.findByText("Reconnecting…")).toBeInTheDocument();
+    act(() =>
+      source().emit(
+        "snapshot",
+        detail(makeArticle({ status: "failed", failed_stage: 1, error: "boom" }), [
+          makeMessage({ id: 1, text: "Msg one" }),
+          makeMessage({ id: 2, text: "Msg two" }),
+          makeMessage({ id: 3, text: "Msg three" }),
+        ]),
+      ),
+    );
+    expect(await screen.findByText("Msg three")).toBeInTheDocument();
+    expect(screen.getAllByText("Msg one")).toHaveLength(1);
+    expect(screen.getAllByText("Msg two")).toHaveLength(1);
+    expect(screen.getAllByText(/^Failed at/).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Researching")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+  });
+
+  it("falls back to Article for an empty title and restores the title on unmount", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <ArticleScreen id="a1" eventSource={(u) => new FakeEventSource(u) as unknown as EventSource} />
+      </QueryClientProvider>,
+    );
+    await snapshot(makeArticle({ title: "" }));
+    await waitFor(() => expect(document.title).toBe("Article"));
+    view.unmount();
+    expect(document.title).toBe("Chromeye X · Blog Agent");
+  });
+
   it("shows Reconnecting while the stream reconnects", async () => {
     renderScreen();
     await snapshot(makeArticle());
