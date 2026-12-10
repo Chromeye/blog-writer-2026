@@ -715,6 +715,45 @@
         "title": "Source",
         "type": "object"
       },
+      "StepUsage": {
+        "description": "One article's model calls for one role (step) on one model.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "model_id",
+          "calls",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "title": "StepUsage",
+        "type": "object"
+      },
       "UsageModelRow": {
         "properties": {
           "calls": {
@@ -1239,6 +1278,51 @@
           }
         },
         "summary": "Revert"
+      }
+    },
+    "/api/articles/{article_id}/usage": {
+      "get": {
+        "description": "Model calls, tokens and spend for this article, per step (role) and model.",
+        "operationId": "article_usage_api_articles__article_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Article Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StepUsage"
+                  },
+                  "title": "Response Article Usage Api Articles  Article Id  Usage Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Article Usage"
       }
     },
     "/api/companies": {

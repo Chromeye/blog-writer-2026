@@ -44,6 +44,7 @@ All paths are under `/api`.
 | `DELETE /articles/{id}` | 204 (stops the run, removes thread, row and chat) | 404; 409 another request is working on it |
 | `GET /articles/{id}/export.md` | 200 Markdown with front matter, as an attachment (`filename` is ASCII, `filename*` keeps a non-ASCII title) | 404; 409 no article text yet |
 | `GET /articles/{id}/events` | 200 `text/event-stream` | 404 |
+| `GET /articles/{id}/usage` | 200 list of `{role, model_id, calls, input_tokens, output_tokens, cost_usd}`, one row per step (model role) and model, in pipeline order; edit passes included; `[]` before the first model call | 404 |
 
 Revert needs no model (it works even if the article's model was removed from `models.json`) and keeps the abandoned chat lines.
 
@@ -145,6 +146,7 @@ curl -sS $API/settings
 curl -sS -X PUT $API/settings -H 'Content-Type: application/json' -d '<the object from GET /settings, edited>'
 curl -sS -X POST $API/settings/reset
 curl -sS "$API/usage?month=2026-12"
+curl -sS $API/articles/<article-id>/usage                  # spend per step and model
 ```
 
 Models are fixed per article when it is created (from the settings at that moment). Changing settings later affects new articles only.

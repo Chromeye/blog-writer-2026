@@ -79,6 +79,17 @@ class ModelUsage(BaseModel):
     cost_usd: float
 
 
+class StepUsage(BaseModel):
+    """One article's model calls for one role (step) on one model."""
+
+    role: str
+    model_id: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
 class ChatMessage(BaseModel):
     id: int
     article_id: UUID

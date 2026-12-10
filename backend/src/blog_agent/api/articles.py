@@ -17,6 +17,7 @@ from blog_agent.db.models import (
     ChatMessage,
     Counters,
     Sort,
+    StepUsage,
 )
 from blog_agent.graph.hitl import HumanReply
 from blog_agent.llm.registry import ModelChoice, RegistryError
@@ -103,6 +104,13 @@ async def create_article(body: NewArticle, deps: Deps) -> Article:
 async def get_article(article_id: UUID, deps: Deps) -> ArticleDetail:
     article = await _article(deps, article_id)
     return ArticleDetail(article=article, messages=await deps.repo.messages(article_id))
+
+
+@router.get("/articles/{article_id}/usage")
+async def article_usage(article_id: UUID, deps: Deps) -> list[StepUsage]:
+    """Model calls, tokens and spend for this article, per step (role) and model."""
+    await _article(deps, article_id)
+    return await deps.repo.usage_for_article(article_id)
 
 
 @router.post("/articles/{article_id}/reply", status_code=202)
