@@ -10,8 +10,10 @@ dependencies = [
     "fastapi>=0.166.0",
     "langchain-core>=1.9.2",
     "langchain-openai>=1.8.8",
-    "langgraph>=1.2.25",
-    "langgraph-checkpoint-postgres>=3.2.1",
+    # Exact pins: the revert feature relies on LangGraph internals. See docs/upgrading-langgraph.md.
+    "langgraph==1.2.25",
+    "langgraph-checkpoint==4.3.2",
+    "langgraph-checkpoint-postgres==3.2.1",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
