@@ -33,6 +33,15 @@ function renderPage() {
 }
 
 describe("Home page", () => {
+  it("shows the header banner image as decoration", () => {
+    respond();
+    renderPage();
+    const img = document.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img!.getAttribute("alt")).toBe("");
+    expect(img!.getAttribute("src")).toContain("home-title-image.jpg");
+  });
+
   it("renders the counters and rows from the response", async () => {
     respond();
     renderPage();
