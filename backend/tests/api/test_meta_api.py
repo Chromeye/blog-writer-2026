@@ -65,7 +65,7 @@ def test_cors_allows_any_local_port_in_dev(monkeypatch, env, origin):
         "https://localhost:3000",
         "http://localhost:3000.evil.example",
         "http://evil.example:3000",
-        "http://192.168.1.10:3000",
+        "http://192.0.2.10:3000",
     ],
 )
 def test_cors_refuses_other_origins_in_dev(monkeypatch, origin):
