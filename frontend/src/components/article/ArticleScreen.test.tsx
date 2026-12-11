@@ -105,11 +105,11 @@ describe("ArticleScreen", () => {
     expect(await screen.findAllByText("Agent says hi")).toHaveLength(1);
   });
 
-  it("shows a progress event in the live box", async () => {
+  it("shows the agent's note once, in the chat, with a stage spinner and no live box", async () => {
     renderScreen();
-    await snapshot(makeArticle({ status: "researching" }));
-    act(() => source().emit("progress", { text: "Searching: codec news" }));
-    expect(await screen.findByText("Searching: codec news")).toBeInTheDocument();
+    await snapshot(makeArticle({ status: "researching", progress_note: "Searching: codec news" }));
+    expect(await screen.findAllByText("Searching: codec news")).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "Working" })).toBeInTheDocument();
   });
 
   it("shows deleted notice on deleted event", async () => {

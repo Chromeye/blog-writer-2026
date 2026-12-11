@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Disclosure } from "@/components/Disclosure";
 
 const TONES = {
   warning: "border-warning-border bg-warning-tint text-warning-text",
@@ -12,10 +13,9 @@ export function Banner({ tone, children }: { tone: keyof typeof TONES; children:
 
 export function Collapsed({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <details className="rounded-panel border border-border bg-surface p-4">
-      <summary className="cursor-pointer font-semibold text-ink">{title}</summary>
+    <Disclosure title={title} className="rounded-panel border border-border bg-surface p-4" summaryClassName="font-semibold text-ink">
       <div className="mt-3">{children}</div>
-    </details>
+    </Disclosure>
   );
 }
 

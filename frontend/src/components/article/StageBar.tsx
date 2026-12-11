@@ -6,10 +6,12 @@ type Props = {
   failed: boolean;
   /** Completed article: every stage is done. */
   complete?: boolean;
+  /** The agent is working: a small spinner beside the current stage's name. */
+  working?: boolean;
 };
 
 /** The six stages: done = ink bar, current = brand bar + bold label, upcoming = border grey. */
-export function StageBar({ current, round, failed, complete = false }: Props) {
+export function StageBar({ current, round, failed, complete = false, working = false }: Props) {
   return (
     <ol aria-label="Stages" className="grid grid-cols-6 gap-2">
       {STAGES.map((name, i) => {
@@ -26,11 +28,18 @@ export function StageBar({ current, round, failed, complete = false }: Props) {
           >
             <div className={`h-1.5 rounded-full ${bar}`} />
             <div
-              className={`mt-2 text-[13px] leading-tight ${
+              className={`mt-2 flex items-start gap-1.5 text-[13px] leading-tight ${
                 state === "current" || state === "failed" ? "font-bold text-ink" : state === "done" ? "text-ink" : "text-muted"
               }`}
             >
-              {label}
+              {working && state === "current" && (
+                <span
+                  role="img"
+                  aria-label="Working"
+                  className="mt-px inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-brand border-t-transparent"
+                />
+              )}
+              <span>{label}</span>
             </div>
           </li>
         );

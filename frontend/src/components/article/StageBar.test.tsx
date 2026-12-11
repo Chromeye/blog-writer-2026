@@ -33,4 +33,18 @@ describe("StageBar", () => {
     render(<StageBar current={3} round={1} failed />);
     expect(screen.getAllByRole("listitem")[2]).toHaveAttribute("data-state", "failed");
   });
+
+  it("shows a spinner on the current stage only while working", () => {
+    const { rerender } = render(<StageBar current={2} round={1} failed={false} working />);
+    const items = screen.getAllByRole("listitem");
+    expect(items[1].querySelector('[aria-label="Working"]')).not.toBeNull();
+    expect(screen.getAllByRole("img", { name: "Working" })).toHaveLength(1);
+    rerender(<StageBar current={2} round={1} failed={false} />);
+    expect(screen.queryByRole("img", { name: "Working" })).not.toBeInTheDocument();
+  });
+
+  it("shows no spinner on a failed stage", () => {
+    render(<StageBar current={3} round={1} failed working />);
+    expect(screen.queryByRole("img", { name: "Working" })).not.toBeInTheDocument();
+  });
 });

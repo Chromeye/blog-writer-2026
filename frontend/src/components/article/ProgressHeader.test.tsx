@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Article } from "@/api/types";
 import { makeArticle } from "@/test/factories";
 import { metaResponse } from "@/test/meta";
-import { LiveProgress } from "./LiveProgress";
 import { ProgressHeader, RunDetails } from "./ProgressHeader";
 
 const usageRows = [
@@ -151,52 +150,13 @@ describe("RunDetails", () => {
     expect(screen.queryByText(/Sources found so far/)).not.toBeInTheDocument();
   });
 
-  it("spend by step: collapsed, with the live table inside", async () => {
+  it("spend by step: open at first, with a chevron and the live table inside", async () => {
     renderDetails({ status: "writing", cost_usd: 0.12 });
     const details = screen.getByText("Spend by step").closest("details")!;
-    expect(details).not.toHaveAttribute("open");
-    const table = await within(details).findByRole("table", { name: "Spend by step", hidden: true });
+    expect(details).toHaveAttribute("open");
+    expect(details.querySelector("summary [data-chevron]")).not.toBeNull();
+    const table = await within(details).findByRole("table", { name: "Spend by step" });
     expect(within(table).getByText("Analyser (plan)")).toBeInTheDocument();
     expect(within(table).getByText("Total")).toBeInTheDocument();
-  });
-});
-
-describe("LiveProgress", () => {
-  it("does not list the sources (the header's Sources block does)", () => {
-    render(
-      <LiveProgress
-        article={makeArticle({
-          status: "researching",
-          sources: [{ title: "Src one", url: "https://example.com/a", score: 0.9 }],
-        })}
-        progress={[]}
-      />,
-    );
-    expect(screen.queryByText("Src one")).not.toBeInTheDocument();
-  });
-
-  it("is hidden when not busy", () => {
-    const { container } = render(
-      <LiveProgress article={makeArticle({ status: "completed" })} progress={["x"]} />,
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("shows the note and the last 5 lines when busy", () => {
-    render(
-      <LiveProgress
-        article={makeArticle({ status: "writing", progress_note: "Drafting" })}
-        progress={["l1", "l2", "l3", "l4", "l5", "l6", "l7"]}
-      />,
-    );
-    expect(screen.getByText("Drafting")).toBeInTheDocument();
-    expect(screen.queryByText("l2")).not.toBeInTheDocument();
-    expect(screen.getByText("l3")).toBeInTheDocument();
-    expect(screen.getByText("l7")).toBeInTheDocument();
-  });
-
-  it("falls back to the badge text", () => {
-    render(<LiveProgress article={makeArticle({ status: "researching" })} progress={[]} />);
-    expect(screen.getByText("Researching topic…")).toBeInTheDocument();
   });
 });

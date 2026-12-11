@@ -3,7 +3,6 @@
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ArticleForm } from "./ArticleForm";
 import { ArticleLoadGate } from "./ArticleLoadGate";
-import { LiveProgress } from "./LiveProgress";
 import { ProgressBody } from "./ProgressBody";
 import { ProgressHeader, RunDetails } from "./ProgressHeader";
 
@@ -18,11 +17,10 @@ export function ArticleScreen({
 }) {
   return (
     <ArticleLoadGate id={id} eventSource={eventSource}>
-      {({ article, messages, progress, inFlight, run }) => (
+      {({ article, messages, inFlight, run }) => (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <section aria-label="Progress" className={`${panel} space-y-6`}>
             <ProgressHeader article={article} inFlight={inFlight} run={run} />
-            <LiveProgress article={article} progress={progress} />
             <RunDetails article={article} />
             <ProgressBody article={article} messages={messages} />
           </section>

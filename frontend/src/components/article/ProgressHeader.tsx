@@ -7,9 +7,10 @@ import { useModels } from "@/api/queries";
 import type { Article } from "@/api/types";
 import { ArticleActions } from "@/components/ArticleActions";
 import { Badge } from "@/components/Badge";
+import { Disclosure } from "@/components/Disclosure";
 import { formatCost, formatDate, formatInt } from "@/lib/format";
 import { domainOf } from "@/lib/sources";
-import { actions, badge } from "@/lib/status";
+import { actions, badge, isBusy } from "@/lib/status";
 import { safeHref } from "@/lib/url";
 import { SpendTable } from "./SpendTable";
 import { StageBar } from "./StageBar";
@@ -54,15 +55,14 @@ function RunFacts({ article }: { article: Article }) {
 }
 
 const block = "rounded-panel border border-border px-4";
-const summary = "flex min-h-11 cursor-pointer items-center font-bold";
+const summary = "min-h-11 font-bold";
 
-/** Collapsed blocks under the live progress: the sources found so far and the spend by step. */
+/** Blocks under the stage bar: the sources found so far and the spend by step, both open at first. */
 export function RunDetails({ article }: { article: Article }) {
   return (
     <div className="space-y-3">
       {article.sources.length > 0 && (
-        <details open className={block}>
-          <summary className={summary}>{`Sources found so far (${article.sources.length})`}</summary>
+        <Disclosure defaultOpen className={block} summaryClassName={summary} title={`Sources found so far (${article.sources.length})`}>
           <ol className="mb-3 flex flex-col gap-2 text-[14px]">
             {article.sources.map((s, i) => {
               const href = safeHref(s.url);
@@ -80,14 +80,13 @@ export function RunDetails({ article }: { article: Article }) {
               );
             })}
           </ol>
-        </details>
+        </Disclosure>
       )}
-      <details className={block}>
-        <summary className={summary}>Spend by step</summary>
+      <Disclosure defaultOpen className={block} summaryClassName={summary} title="Spend by step">
         <div className="mb-3">
           <SpendTable article={article} />
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -132,6 +131,7 @@ export function ProgressHeader({ article, inFlight, run }: Props) {
         round={article.research_round}
         failed={article.status === "failed"}
         complete={article.status === "completed"}
+        working={isBusy(article)}
       />
     </header>
   );
