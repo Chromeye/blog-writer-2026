@@ -14,7 +14,7 @@ cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --worke
 - **`--timeout-graceful-shutdown 3` is needed.** Without it uvicorn waits for open connections, and an open SSE stream never closes, so the shutdown hook that stops the runs would not run until the browser tab is closed. With it, streams are cut after 3 seconds. Keep it in the compose `command` too.
 - **`--reload` restarts the process.** On a file change uvicorn stops the server (open streams are cut after those 3 seconds, then the runs are stopped) and starts it again. An article that is running at that moment ends as failed with "Interrupted by a server restart" and needs Retry (`POST .../retry`). Stop editing code while a long run is going, or run without `--reload`.
 - The `app` object is built lazily on first access (uvicorn's import). The `.env` is loaded then, not when the module is imported, so importing `blog_agent.api.app` (tests, tooling) has no side effects.
-- `APP_ENV` is `dev` or `prod` and defaults to `dev`. In `dev` CORS allows `http://localhost:3000` only (for `next dev`); in `prod` CORS is off (the reverse proxy serves UI and API on one origin). Any other value fails startup.
+- `APP_ENV` is `dev` or `prod` and defaults to `dev`. In `dev` CORS allows `http://localhost` and `http://127.0.0.1` on any port (for `next dev`, which moves to 3001+ when 3000 is taken); in `prod` CORS is off (the reverse proxy serves UI and API on one origin). Any other value fails startup.
 - `MAX_CONCURRENT_RUNS` (default 2) limits runs using the models at once; further articles show `queued`.
 
 ## Frontend
