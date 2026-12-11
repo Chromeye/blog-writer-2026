@@ -16,7 +16,9 @@ starts, so the feedback that shaped the final version is gone.
   `last_feedback_md` into the new column where it is set (only when the validator stopped at the
   feedback limit, so it is the last real feedback); other old articles get a feedback panel after
   their next validator round.
-- **No applied/not-applied note** on the feedback panel (owner, 2026-12-12: no value).
+- **Applied or not in the panel title** (owner, 2026-12-12): "Last validator feedback (applied)" /
+  "(not applied)", from the finished question's `details.reached_max_feedbacks`; no mark while
+  there is no finished question (edit pass running or failed). No separate note line.
 - The kept feedback lives in **graph state**, so "Keep previous version" (a time-travel revert
   that re-syncs the row from the restored checkpoint) restores the matching feedback with no extra
   code. A row-only column would keep the abandoned pass's feedback after a revert.
@@ -58,9 +60,9 @@ starts, so the feedback that shaped the final version is gone.
 - Below the article card (left column), two closed `Collapsed` panels:
   - **Approved plan** from `plan_md`.
   - **Last validator feedback** from `kept_feedback_md` (a missing field from an older API counts
-    as empty).
+    as empty), title marked as above.
 - A panel with empty content is not rendered. Not shown for an unfinished article.
-- Tests: closed by default, opens to show the text, hidden when empty, no note, missing field.
+- Tests: closed by default, opens to show the text, hidden when empty, applied / not applied / no mark, missing field.
 
 ### 6. Checks and docs
 

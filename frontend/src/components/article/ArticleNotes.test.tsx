@@ -32,13 +32,13 @@ describe("ArticleNotes", () => {
       />,
     );
     const plan = details("Approved plan");
-    const feedback = details("Last validator feedback");
+    const feedback = details("Last validator feedback (applied)");
     expect(plan.open).toBe(false);
     expect(feedback.open).toBe(false);
     await user.click(screen.getByText("Approved plan"));
     expect(plan.open).toBe(true);
     expect(screen.getByRole("heading", { name: "Outline" })).toBeVisible();
-    await user.click(screen.getByText("Last validator feedback"));
+    await user.click(screen.getByText("Last validator feedback (applied)"));
     expect(screen.getByText("- add a link")).toBeVisible();
   });
 
@@ -48,10 +48,21 @@ describe("ArticleNotes", () => {
     expect(screen.queryByText("Last validator feedback")).not.toBeInTheDocument();
   });
 
-  it("shows the feedback without a note, also when the validator stopped at the limit", () => {
+  it("marks the feedback applied when the validator passed", () => {
+    render(<ArticleNotes article={article({ kept_feedback_md: "- fix", pending_interrupt: finished(false) })} />);
+    expect(screen.getByText("Last validator feedback (applied)")).toBeInTheDocument();
+  });
+
+  it("marks the feedback not applied when the validator stopped at the limit", () => {
     render(<ArticleNotes article={article({ kept_feedback_md: "- fix", pending_interrupt: finished(true) })} />);
-    expect(screen.getByText("- fix")).toBeInTheDocument();
-    expect(screen.queryByText(/applied/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Last validator feedback (not applied)")).toBeInTheDocument();
+  });
+
+  it("adds no mark while there is no finished question", () => {
+    render(
+      <ArticleNotes article={article({ status: "editing", kept_feedback_md: "- fix", pending_interrupt: null })} />,
+    );
+    expect(screen.getByText("Last validator feedback")).toBeInTheDocument();
   });
 
   it("shows no empty feedback panel when an older API sends no kept_feedback_md", () => {

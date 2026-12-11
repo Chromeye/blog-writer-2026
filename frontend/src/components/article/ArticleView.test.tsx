@@ -197,7 +197,7 @@ describe("ArticleView", () => {
     renderView();
     const plan = await screen.findByText("Approved plan");
     expect((plan.closest("details") as HTMLDetailsElement).open).toBe(false);
-    expect(screen.getByText("Last validator feedback")).toBeInTheDocument();
+    expect(screen.getByText("Last validator feedback (applied)")).toBeInTheDocument();
   });
 
   it("drops a leading H1 that repeats the title", async () => {

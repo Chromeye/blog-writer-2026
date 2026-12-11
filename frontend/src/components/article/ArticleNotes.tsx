@@ -1,6 +1,14 @@
-import type { Article } from "@/api/types";
+import { detailsOf, pendingQuestion, type Article } from "@/api/types";
 import { Markdown } from "@/components/Markdown";
 import { Collapsed } from "./sections/Banner";
+
+/** " (applied)" / " (not applied)" from the finished question; nothing while there is none
+ * (an edit pass is running or failed). */
+function appliedMark(article: Article): string {
+  const q = pendingQuestion(article);
+  if (q?.kind !== "finished") return "";
+  return detailsOf(q).reached_max_feedbacks ? " (not applied)" : " (applied)";
+}
 
 /** Closed panels below a finished article: the approved plan and the last validator feedback. */
 export function ArticleNotes({ article }: { article: Article }) {
@@ -16,7 +24,7 @@ export function ArticleNotes({ article }: { article: Article }) {
         </Collapsed>
       )}
       {feedback !== "" && (
-        <Collapsed title="Last validator feedback">
+        <Collapsed title={`Last validator feedback${appliedMark(article)}`}>
           <p className="whitespace-pre-wrap text-[15px] text-body2">{feedback}</p>
         </Collapsed>
       )}
