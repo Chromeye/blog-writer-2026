@@ -120,7 +120,7 @@ function Body({ article, messages, inFlight, run }: GateState) {
           ))}
         </div>
       )}
-      <div className={`grid items-start gap-6 ${unfinished ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
+      <div className={`grid items-start gap-6 ${unfinished ? "" : "min-[1344px]:grid-cols-[minmax(0,1fr)_380px]"}`}>
         <article className="min-w-0 rounded-xl border border-border bg-surface p-6 sm:p-8">
           {unfinished ? (
             <div className="space-y-3 text-center">
@@ -134,7 +134,20 @@ function Body({ article, messages, inFlight, run }: GateState) {
             </div>
           ) : (
             <>
-              <div aria-hidden="true" className="mb-6 h-[220px] w-full rounded-xl bg-subtle" />
+              {/* Cover. From 1024px: the wide image (1118×220), 220px tall, right-aligned so cropping
+                  takes the left side, where the subject isn't. Below 1024px: the 2:1 image (720×360)
+                  in a 2:1 box, which stays at or under its natural size there. Separate from the
+                  1344px two-column switch on the grid above. */}
+              <picture>
+                <source media="(min-width: 1024px)" srcSet="/article-title-image-1.jpg" width={1118} height={220} />
+                <img
+                  src="/article-title-image-2.jpg"
+                  alt=""
+                  width={720}
+                  height={360}
+                  className="mb-6 block aspect-[2/1] h-auto w-full rounded-xl bg-subtle object-cover min-[1024px]:aspect-auto min-[1024px]:h-[220px] min-[1024px]:object-right"
+                />
+              </picture>
               <Badge tone={b.tone}>{b.text}</Badge>
               <h1 className="mt-3 font-heading text-3xl font-bold tracking-tight">{article.title}</h1>
               <p className="mt-2 mb-6 text-[14px] text-muted">{meta}</p>
@@ -143,7 +156,7 @@ function Body({ article, messages, inFlight, run }: GateState) {
           )}
         </article>
         {!unfinished && (
-          <div className="flex min-h-0 flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)]">
+          <div className="flex min-h-0 flex-col gap-4 min-[1344px]:sticky min-[1344px]:top-6 min-[1344px]:max-h-[calc(100vh-3rem)]">
             <TabBar tab={tab} onChange={setChosen} ids={ids} />
             {open ? (
               <div

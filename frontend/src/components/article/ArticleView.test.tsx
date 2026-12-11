@@ -77,6 +77,18 @@ describe("ArticleView", () => {
     expect(screen.queryByRole("button", { name: "Cancel article" })).not.toBeInTheDocument();
   });
 
+  it("shows the cover: the wide image on wide screens, the 2:1 image below", async () => {
+    renderView();
+    await screen.findByRole("heading", { level: 1, name: "Streaming in 2027" });
+    const body = screen.getByRole("article");
+    const source = body.querySelector("picture > source");
+    expect(source).toHaveAttribute("media", "(min-width: 1024px)");
+    expect(source).toHaveAttribute("srcset", "/article-title-image-1.jpg");
+    const img = body.querySelector("picture > img");
+    expect(img).toHaveAttribute("src", "/article-title-image-2.jpg");
+    expect(img).toHaveAttribute("alt", "");
+  });
+
   it("opens the chat from the Edit article toggle and posts the reply", async () => {
     const user = renderView();
     const toggle = await screen.findByRole("button", { name: "Edit article" });
