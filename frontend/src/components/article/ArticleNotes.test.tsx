@@ -48,20 +48,16 @@ describe("ArticleNotes", () => {
     expect(screen.queryByText("Last validator feedback")).not.toBeInTheDocument();
   });
 
-  it("says the feedback was applied when the validator passed", () => {
-    render(<ArticleNotes article={article({ kept_feedback_md: "- fix", pending_interrupt: finished(false) })} />);
-    expect(screen.getByText("Applied in this version.")).toBeInTheDocument();
-  });
-
-  it("says the feedback was not applied when the validator stopped at the limit", () => {
+  it("shows the feedback without a note, also when the validator stopped at the limit", () => {
     render(<ArticleNotes article={article({ kept_feedback_md: "- fix", pending_interrupt: finished(true) })} />);
-    expect(screen.getByText("Not applied: the validator stopped at the feedback limit.")).toBeInTheDocument();
+    expect(screen.getByText("- fix")).toBeInTheDocument();
+    expect(screen.queryByText(/applied/i)).not.toBeInTheDocument();
   });
 
-  it("shows no note while there is no finished question", () => {
-    render(
-      <ArticleNotes article={article({ status: "editing", kept_feedback_md: "- fix", pending_interrupt: null })} />,
-    );
-    expect(screen.queryByText(/Applied in this version|Not applied/)).not.toBeInTheDocument();
+  it("shows no empty feedback panel when an older API sends no kept_feedback_md", () => {
+    const a = article({ plan_md: "## Outline" }) as Partial<Article>;
+    delete a.kept_feedback_md;
+    render(<ArticleNotes article={a as Article} />);
+    expect(screen.queryByText("Last validator feedback")).not.toBeInTheDocument();
   });
 });

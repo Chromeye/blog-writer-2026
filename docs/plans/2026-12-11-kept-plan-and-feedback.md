@@ -12,8 +12,11 @@ starts, so the feedback that shaped the final version is gone.
 ## Decisions
 
 - **Latest only**: keep the last real validator feedback (not a full history).
-- **No backfill**: existing articles show their plan at once; their feedback panel appears after
-  the next validator round.
+- **No checkpoint backfill**: existing articles show their plan at once. Migration 0002 copies
+  `last_feedback_md` into the new column where it is set (only when the validator stopped at the
+  feedback limit, so it is the last real feedback); other old articles get a feedback panel after
+  their next validator round.
+- **No applied/not-applied note** on the feedback panel (owner, 2026-12-12: no value).
 - The kept feedback lives in **graph state**, so "Keep previous version" (a time-travel revert
   that re-syncs the row from the restored checkpoint) restores the matching feedback with no extra
   code. A row-only column would keep the abandoned pass's feedback after a revert.
@@ -34,7 +37,8 @@ starts, so the feedback that shaped the final version is gone.
 ### 2. Article column and sync
 
 - Migration `db/migrations/0002_kept_feedback.sql`:
-  `ALTER TABLE articles ADD COLUMN kept_feedback_md text NOT NULL DEFAULT '';`
+  `ALTER TABLE articles ADD COLUMN kept_feedback_md text NOT NULL DEFAULT '';` plus the copy from
+  `last_feedback_md` above.
 - `db/models.py` `Article.kept_feedback_md: str`; `db/repo.py` `_UPDATABLE` gains it.
 - `runs/sync.py` `fields_from_update`: map `kept_validator_feedback` → `kept_feedback_md`.
 - Tests: sync mapping, change-topic reset clears it, migration version is 2, repo round trip.
@@ -53,11 +57,10 @@ starts, so the feedback that shaped the final version is gone.
 
 - Below the article card (left column), two closed `Collapsed` panels:
   - **Approved plan** from `plan_md`.
-  - **Last validator feedback** from `kept_feedback_md`, with a note from the finished question's
-    `details.reached_max_feedbacks`: true → "Not applied: the validator stopped at the feedback
-    limit."; false → "Applied in this version."; no finished question (editing, failed) → no note.
+  - **Last validator feedback** from `kept_feedback_md` (a missing field from an older API counts
+    as empty).
 - A panel with empty content is not rendered. Not shown for an unfinished article.
-- Tests: closed by default, opens to show the text, hidden when empty, both notes.
+- Tests: closed by default, opens to show the text, hidden when empty, no note, missing field.
 
 ### 6. Checks and docs
 
