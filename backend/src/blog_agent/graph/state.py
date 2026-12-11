@@ -108,6 +108,9 @@ class ResearcherState(CommonState, total=False):
     feedback_cycles: int
     reached_max_feedbacks: bool
     last_validator_feedback: str
+    # The last real validator feedback. Kept after a pass, "Finish as is" and the start
+    # of an edit pass (unlike last_validator_feedback); only Change topic clears it.
+    kept_validator_feedback: str
     human_feedback: str
     force_plan: bool
     force_write: bool
@@ -127,6 +130,9 @@ class ValidatorState(CommonState, total=False):
     feedback_cycles: int
     reached_max_feedbacks: bool
     last_validator_feedback: str
+    # The last real validator feedback. Kept after a pass, "Finish as is" and the start
+    # of an edit pass (unlike last_validator_feedback); only Change topic clears it.
+    kept_validator_feedback: str
     human_feedback: str
 
 

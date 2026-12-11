@@ -41,6 +41,7 @@ class Article(BaseModel):
     plan_md: str
     article_md: str
     last_feedback_md: str
+    kept_feedback_md: str
     word_count: int
     sources: list[Source]
     edit_round: int

@@ -6,5 +6,5 @@ pytestmark = pytest.mark.pg
 
 
 async def test_migrate_is_idempotent(pool):
-    assert await migrate(pool) == 1
-    assert await migrate(pool) == 1
+    assert await migrate(pool) == 2
+    assert await migrate(pool) == 2

@@ -347,6 +347,8 @@ export interface components {
              * @default 0
              */
             input_tokens: number;
+            /** Kept Feedback Md */
+            kept_feedback_md: string;
             /** Last Feedback Md */
             last_feedback_md: string;
             /**

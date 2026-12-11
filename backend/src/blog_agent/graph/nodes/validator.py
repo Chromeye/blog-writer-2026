@@ -112,6 +112,7 @@ async def validator(state: dict, runtime: Runtime[RunContext]) -> Command:
                 **update,
                 "reached_max_feedbacks": True,
                 "last_validator_feedback": text,
+                "kept_validator_feedback": text,
             },
         )
     return Command(
@@ -121,6 +122,7 @@ async def validator(state: dict, runtime: Runtime[RunContext]) -> Command:
             "feedback": text,
             "feedback_cycles": cycles + 1,
             "last_validator_feedback": text,
+            "kept_validator_feedback": text,
         },
     )
 

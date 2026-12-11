@@ -292,6 +292,7 @@ def change_topic(text: str | None, in_subgraph: bool) -> Command:
             "feedback_cycles": 0,
             "reached_max_feedbacks": False,
             "last_validator_feedback": "",
+            "kept_validator_feedback": "",
             "human_feedback": "",
         },
     )

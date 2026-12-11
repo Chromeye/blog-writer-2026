@@ -33,6 +33,14 @@ async def test_update_rejects_unknown_columns(pool):
         await Repo(pool).update_article(a.id, cost_usd=1.0)
 
 
+async def test_kept_feedback_round_trip(pool):
+    repo = Repo(pool)
+    a = await repo.create_article("t", "c", "", CHOICE)
+    assert a.kept_feedback_md == ""
+    b = await repo.update_article(a.id, kept_feedback_md="- fix A")
+    assert b.kept_feedback_md == "- fix A"
+
+
 async def test_update_jsonb_and_updated_at(pool):
     repo = Repo(pool)
     a = await repo.create_article("t", "c", "", CHOICE)

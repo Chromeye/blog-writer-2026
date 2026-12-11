@@ -493,6 +493,7 @@ CHANGED = {
     "feedback_cycles": 0,
     "reached_max_feedbacks": False,
     "last_validator_feedback": "",
+    "kept_validator_feedback": "",
     "human_feedback": "",
 }
 
