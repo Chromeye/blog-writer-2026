@@ -188,6 +188,18 @@ describe("ArticleView", () => {
     );
   });
 
+  it("shows the approved plan and the last validator feedback below the article, closed", async () => {
+    loadResponse = () =>
+      new Response(
+        JSON.stringify(detail(completed({ plan_md: "## The plan", kept_feedback_md: "- add a link" }))),
+        { status: 200 },
+      );
+    renderView();
+    const plan = await screen.findByText("Approved plan");
+    expect((plan.closest("details") as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByText("Last validator feedback (applied)")).toBeInTheDocument();
+  });
+
   it("drops a leading H1 that repeats the title", async () => {
     loadResponse = () =>
       new Response(JSON.stringify(detail(completed({ article_md: "#  streaming IN 2027 \n\nThe body text." }))), {

@@ -25,7 +25,7 @@ _UPDATABLE = frozenset(
     {
         "title", "topic", "company", "author", "status", "stage", "research_round",
         "pending_interrupt", "failed_stage", "error", "progress_note", "plan_md",
-        "article_md", "last_feedback_md", "word_count", "sources", "edit_round",
+        "article_md", "last_feedback_md", "kept_feedback_md", "word_count", "sources", "edit_round",
         "thinking_model", "fast_model", "completed_at",
     }
 )  # fmt: skip

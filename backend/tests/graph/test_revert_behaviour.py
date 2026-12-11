@@ -186,3 +186,28 @@ async def test_revert_after_a_pass_stopped_at_the_validator_question(graph):
     assert kind == "finished"
     assert merged_values(snap)["final_article"] == "ARTICLE"
     await drop(graph, tid)
+
+
+async def test_revert_restores_the_kept_validator_feedback(graph):
+    """The finished version's feedback comes back, not the abandoned pass's."""
+    _, ctx = make(
+        writer=[ok("ARTICLE"), ok("ARTICLE 2"), ok("ARTICLE 3"), RuntimeError("boom")],
+        validator=[ok("- fix A"), PASS, ok("- fix B")],
+    )
+    tid = uuid.uuid4()
+    await start_to_finished(graph, ctx, tid)
+    _, snap = await pending(graph, tid)
+    values = merged_values(snap)
+    assert values["kept_validator_feedback"] == "- fix A"
+    assert values["last_validator_feedback"] == ""
+
+    assert isinstance(await feedback_pass(graph, ctx, tid, "NEW FEEDBACK"), Exception)
+    snap = await graph.aget_state(cfg_for(tid), subgraphs=True)
+    assert merged_values(snap)["kept_validator_feedback"] == "- fix B"
+
+    await revert(graph, ctx, tid)
+
+    kind, snap = await pending(graph, tid)
+    assert kind == "finished"
+    assert merged_values(snap)["kept_validator_feedback"] == "- fix A"
+    await drop(graph, tid)

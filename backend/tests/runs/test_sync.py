@@ -73,6 +73,7 @@ def test_change_topic_reset_clears_article_fields():
             "final_article": "",
             "article_plan": "",
             "last_validator_feedback": "",
+            "kept_validator_feedback": "",
             "user_topic": "New topic",
         }
     )
@@ -82,7 +83,15 @@ def test_change_topic_reset_clears_article_fields():
         "",
         "",
     )
+    assert f["kept_feedback_md"] == ""
     assert (f["topic"], f["title"]) == ("New topic", "New topic")
+
+
+def test_kept_feedback_maps_to_its_column():
+    f = fields_from_update(
+        {"last_validator_feedback": "", "kept_validator_feedback": "- fix A"}
+    )
+    assert (f["last_feedback_md"], f["kept_feedback_md"]) == ("", "- fix A")
 
 
 def test_final_article_h1_gives_title():

@@ -85,6 +85,7 @@ async def test_validator_feedback_goes_to_editor():
     assert cmd.update["feedback"] == "- add a link"
     assert cmd.update["feedback_cycles"] == 1
     assert cmd.update["last_validator_feedback"] == "- add a link"
+    assert cmd.update["kept_validator_feedback"] == "- add a link"
     assert cmd.update["thinking_off_once"] is False
 
 
@@ -93,6 +94,7 @@ async def test_validator_max_cycles_keeps_last_feedback():
     cmd = await validator(vstate(feedback_cycles=2), rt(llm=llm))
     assert cmd.goto == END and cmd.update["reached_max_feedbacks"]
     assert cmd.update["last_validator_feedback"] == "- fix link"
+    assert cmd.update["kept_validator_feedback"] == "- fix link"
 
 
 async def test_validator_reports_cycle(monkeypatch):

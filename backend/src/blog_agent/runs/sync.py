@@ -50,6 +50,8 @@ def fields_from_update(update: Any) -> dict[str, Any]:
             out["title"] = title
     if "last_validator_feedback" in update:
         out["last_feedback_md"] = update["last_validator_feedback"]
+    if "kept_validator_feedback" in update:
+        out["kept_feedback_md"] = update["kept_validator_feedback"]
     if "research_round" in update:
         out["research_round"] = update["research_round"]
     return out

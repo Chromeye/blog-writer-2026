@@ -17,6 +17,7 @@ export function makeArticle(overrides: Partial<Article> = {}): Article {
     plan_md: "",
     article_md: "",
     last_feedback_md: "",
+    kept_feedback_md: "",
     word_count: 0,
     sources: [],
     edit_round: 0,
