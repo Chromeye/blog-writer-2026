@@ -22,6 +22,7 @@
       "model": "<model id>",
       "api_key_env": "OPENAI_API_KEY",
       "thinking_control": "reasoning_effort",
+      "max_tokens_field": "max_completion_tokens",
       "price_in_per_mtok": 2.0,
       "price_out_per_mtok": 8.0
     },

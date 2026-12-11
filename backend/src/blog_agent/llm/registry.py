@@ -36,6 +36,9 @@ class ModelEntry(BaseModel):
     effort_fast: Effort = "low"
     max_tokens_thinking: int = 30000
     max_tokens_fast: int = 10000
+    # The request field that carries the output limit (openai_compatible only).
+    # Local servers want max_tokens; OpenAI's newer models refuse it.
+    max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
     timeout_s: float = 1800
     temperature_thinking: float | None = None
     temperature_fast: float | None = None

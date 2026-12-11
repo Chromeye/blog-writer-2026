@@ -25,7 +25,8 @@ def create_app(
     if os.environ.get("APP_ENV", "dev") == "dev":
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=["http://localhost:3000"],
+            # Any port: `next dev` moves to 3001+ when 3000 is taken.
+            allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
             allow_methods=["*"],
             allow_headers=["*"],
         )

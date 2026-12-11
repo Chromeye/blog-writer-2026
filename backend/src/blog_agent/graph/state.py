@@ -59,6 +59,12 @@ class Option(TypedDict):
     needs_text: NotRequired[bool]
 
 
+class Source(TypedDict):
+    title: str
+    url: str
+    score: float
+
+
 GateKind = Literal[
     "plan_approval",
     "no_queries",

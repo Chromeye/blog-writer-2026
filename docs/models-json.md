@@ -42,6 +42,7 @@ The order matters: when nothing is chosen in Settings, each dropdown defaults to
 | `price_out_per_mtok` | number | cloud models: yes | none | `>= 0`, USD per million output tokens | As above, for output tokens (thinking tokens count as output). |
 | `max_tokens_thinking` | integer | no | `30000` | positive integer | Output limit when thinking is on (thinking counts against it on local models). |
 | `max_tokens_fast` | integer | no | `10000` | positive integer | Output limit when thinking is off. |
+| `max_tokens_field` | string | no | `max_tokens` | `max_tokens`, `max_completion_tokens` | `openai_compatible` only. The request field that carries the output limit. Local servers (vLLM, llama.cpp, Ollama, LM Studio) want `max_tokens`. **OpenAI needs `max_completion_tokens`**: its newer models answer 400 "Unsupported parameter: 'max_tokens'". Ignored for Claude. |
 | `timeout_s` | number | no | `1800` | seconds | One call's time limit. Local long-form writing can take many minutes. |
 | `temperature_thinking` | number | no | server default | usually `0`–`2` | `openai_compatible` only. Ignored for Claude (current Claude models reject it). |
 | `temperature_fast` | number | no | server default | usually `0`–`2` | As above. |
@@ -100,7 +101,8 @@ The prices in `deploy/models.example.json` are unverified starting points as of 
       "base_url": "https://api.openai.com/v1",
       "model": "<model id>",
       "api_key_env": "OPENAI_API_KEY",
-      "thinking_control": "reasoning_effort"
+      "thinking_control": "reasoning_effort",
+      "max_tokens_field": "max_completion_tokens"
     },
     {
       "id": "claude",

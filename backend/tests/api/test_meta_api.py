@@ -28,30 +28,62 @@ async def test_health_reports_db_down_without_detail(make_client):
         assert "secret" not in r.text
 
 
-def _cors_origins(app):
-    from fastapi.middleware.cors import CORSMiddleware
+def _preflight(app, origin):
+    """Send a CORS preflight; the middleware answers it without the lifespan or a route."""
+    from starlette.testclient import TestClient
 
-    return [
-        m.kwargs["allow_origins"]
-        for m in app.user_middleware
-        if m.cls is CORSMiddleware
-    ]
+    return TestClient(app).options(
+        "/api/articles",
+        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+    )
 
 
 @pytest.mark.parametrize(
-    ("env", "expected"),
+    "origin",
     [
-        ("prod", []),
-        ("dev", [["http://localhost:3000"]]),
-        (None, [["http://localhost:3000"]]),
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:4321",
     ],
 )
-def test_cors_only_in_dev(monkeypatch, env, expected):
+@pytest.mark.parametrize("env", ["dev", None])
+def test_cors_allows_any_local_port_in_dev(monkeypatch, env, origin):
     if env is None:
         monkeypatch.delenv("APP_ENV", raising=False)
     else:
         monkeypatch.setenv("APP_ENV", env)
-    assert _cors_origins(create_app()) == expected
+    r = _preflight(create_app(), origin)
+    assert r.status_code == 200
+    assert r.headers["access-control-allow-origin"] == origin
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost",
+        "https://localhost:3000",
+        "http://localhost:3000.evil.example",
+        "http://evil.example:3000",
+        "http://192.168.1.10:3000",
+    ],
+)
+def test_cors_refuses_other_origins_in_dev(monkeypatch, origin):
+    monkeypatch.setenv("APP_ENV", "dev")
+    r = _preflight(create_app(), origin)
+    assert "access-control-allow-origin" not in r.headers
+
+
+def test_cors_off_in_prod(monkeypatch):
+    from fastapi.middleware.cors import CORSMiddleware
+
+    monkeypatch.setenv("APP_ENV", "prod")
+    app = create_app()
+    assert not [m for m in app.user_middleware if m.cls is CORSMiddleware]
+    assert (
+        "access-control-allow-origin"
+        not in _preflight(app, "http://localhost:3000").headers
+    )
 
 
 _NO_ENV_LOAD = """

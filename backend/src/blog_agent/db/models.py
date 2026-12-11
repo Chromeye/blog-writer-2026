@@ -1,10 +1,12 @@
 """Pydantic models for the app tables."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
+
+from blog_agent.graph.state import Option, PendingQuestion, Source
 
 Status = Literal[
     "queued",
@@ -32,7 +34,7 @@ class Article(BaseModel):
     status: Status
     stage: int
     research_round: int
-    pending_interrupt: dict[str, Any] | None
+    pending_interrupt: PendingQuestion | None
     failed_stage: int | None
     error: str | None
     progress_note: str
@@ -40,7 +42,7 @@ class Article(BaseModel):
     article_md: str
     last_feedback_md: str
     word_count: int
-    sources: list[dict[str, Any]]
+    sources: list[Source]
     edit_round: int
     thinking_model: str
     fast_model: str
@@ -77,13 +79,24 @@ class ModelUsage(BaseModel):
     cost_usd: float
 
 
+class StepUsage(BaseModel):
+    """One article's model calls for one role (step) on one model."""
+
+    role: str
+    model_id: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
 class ChatMessage(BaseModel):
     id: int
     article_id: UUID
     role: Literal["agent", "user", "system"]
     author: str | None
     text: str
-    options: list[dict] | None
+    options: list[Option] | None
     chosen_option: str | None
     created_at: datetime
 

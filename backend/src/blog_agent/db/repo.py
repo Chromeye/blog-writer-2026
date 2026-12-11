@@ -1,7 +1,7 @@
 """Repository over the app tables (plain SQL on the shared pool)."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 from psycopg import sql
@@ -16,8 +16,10 @@ from blog_agent.db.models import (
     Counters,
     ModelUsage,
     Sort,
+    StepUsage,
 )
 from blog_agent.llm.registry import ModelChoice
+from blog_agent.llm.types import Role
 
 _UPDATABLE = frozenset(
     {
@@ -28,6 +30,8 @@ _UPDATABLE = frozenset(
     }
 )  # fmt: skip
 _JSONB = frozenset({"pending_interrupt", "sources"})
+# Pipeline order of the model roles, for the per-step usage of an article.
+_ROLE_ORDER = list(get_args(Role))
 _LIVE = ("queued", "researching", "writing", "validating", "editing")
 _ORDER = {
     "date_desc": "a.created_at DESC",
@@ -248,3 +252,20 @@ class Repo:
             )
             rows = await cur.fetchall()
         return [ModelUsage(**r) for r in rows]
+
+    async def usage_for_article(self, article_id: UUID) -> list[StepUsage]:
+        """The article's calls grouped by role and model, in pipeline order."""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT role, model_id, count(*)::int AS calls,"
+                " COALESCE(sum(input_tokens), 0)::int AS input_tokens,"
+                " COALESCE(sum(output_tokens), 0)::int AS output_tokens,"
+                " COALESCE(sum(cost_usd), 0)::float8 AS cost_usd"
+                " FROM llm_calls WHERE article_id = %s"
+                " GROUP BY role, model_id"
+                " ORDER BY COALESCE(array_position(%s::text[], role), 999), role,"
+                " model_id",
+                (article_id, _ROLE_ORDER),
+            )
+            rows = await cur.fetchall()
+        return [StepUsage(**r) for r in rows]

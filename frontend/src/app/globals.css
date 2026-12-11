@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* Tokens: docs/design/DESIGN.md "Tokens". Hex values verbatim. */
+@theme {
+  --color-brand: #ff5a36;
+  --color-action: #d93d17;
+  --color-action-tint: #fff1ed;
+  --color-action-tint-border: #ffd2c5;
+  --color-action-tint-text: #a12c0e;
+  --color-link: #0077a6;
+  --color-link-hover: #005a7e;
+  --color-info-tint: #e6f3f9;
+  --color-info-text: #005a7e;
+  --color-success-tint: #e7f5ec;
+  --color-success-border: #b9e0c6;
+  --color-success-text: #1c6b3a;
+  --color-warning-tint: #fff6db;
+  --color-warning-tint-2: #fffbee;
+  --color-warning-border: #f2d98a;
+  --color-warning-text: #7a5400;
+  --color-ink: #1e242b;
+  --color-muted: #5a6573;
+  --color-body2: #3e4752;
+  --color-bg: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-subtle: #f1f3f5;
+  --color-subtle-2: #eef0f3;
+  --color-border: #e3e6ea;
+  --color-border-input: #c9ced4;
+  --color-decor: #b1b2b5;
+
+  --font-heading: var(--font-space-grotesk), system-ui, sans-serif;
+  --font-body: var(--font-source-sans), system-ui, sans-serif;
+
+  --radius-control: 8px;
+  --radius-panel: 12px;
+}
+
+body {
+  font-size: 16px;
+}

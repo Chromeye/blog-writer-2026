@@ -75,10 +75,13 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         e = self._entry
         kw = thinking_kwargs(e, thinking)
         # ChatOpenAI renames max_tokens to max_completion_tokens with no switch,
-        # which many local servers ignore. Send max_tokens through extra_body.
+        # which many local servers ignore, while OpenAI's newer models refuse
+        # max_tokens. Send the limit through extra_body under the entry's field name.
         extra = {
             **kw.pop("extra_body", {}),
-            "max_tokens": e.max_tokens_thinking if thinking else e.max_tokens_fast,
+            e.max_tokens_field: e.max_tokens_thinking
+            if thinking
+            else e.max_tokens_fast,
         }
         temp = e.temperature_thinking if thinking else e.temperature_fast
         if temp is not None:

@@ -14,8 +14,12 @@ cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --worke
 - **`--timeout-graceful-shutdown 3` is needed.** Without it uvicorn waits for open connections, and an open SSE stream never closes, so the shutdown hook that stops the runs would not run until the browser tab is closed. With it, streams are cut after 3 seconds. Keep it in the compose `command` too.
 - **`--reload` restarts the process.** On a file change uvicorn stops the server (open streams are cut after those 3 seconds, then the runs are stopped) and starts it again. An article that is running at that moment ends as failed with "Interrupted by a server restart" and needs Retry (`POST .../retry`). Stop editing code while a long run is going, or run without `--reload`.
 - The `app` object is built lazily on first access (uvicorn's import). The `.env` is loaded then, not when the module is imported, so importing `blog_agent.api.app` (tests, tooling) has no side effects.
-- `APP_ENV` is `dev` or `prod` and defaults to `dev`. In `dev` CORS allows `http://localhost:3000` only (for `next dev`); in `prod` CORS is off (the reverse proxy serves UI and API on one origin). Any other value fails startup.
+- `APP_ENV` is `dev` or `prod` and defaults to `dev`. In `dev` CORS allows `http://localhost` and `http://127.0.0.1` on any port (for `next dev`, which moves to 3001+ when 3000 is taken); in `prod` CORS is off (the reverse proxy serves UI and API on one origin). Any other value fails startup.
 - `MAX_CONCURRENT_RUNS` (default 2) limits runs using the models at once; further articles show `queued`.
+
+## Frontend
+
+The Next.js client in `frontend/` is generated from this schema. After any API change run `pnpm gen:api` in `frontend/` and commit `openapi.json` and `src/api/schema.d.ts`; the backend test `test_frontend_schema_is_current` fails when they are stale. See `frontend/README.md`.
 
 ## Security
 
@@ -44,6 +48,7 @@ All paths are under `/api`.
 | `DELETE /articles/{id}` | 204 (stops the run, removes thread, row and chat) | 404; 409 another request is working on it |
 | `GET /articles/{id}/export.md` | 200 Markdown with front matter, as an attachment (`filename` is ASCII, `filename*` keeps a non-ASCII title) | 404; 409 no article text yet |
 | `GET /articles/{id}/events` | 200 `text/event-stream` | 404 |
+| `GET /articles/{id}/usage` | 200 list of `{role, model_id, calls, input_tokens, output_tokens, cost_usd}`, one row per step (model role) and model, in pipeline order; edit passes included; `[]` before the first model call | 404 |
 
 Revert needs no model (it works even if the article's model was removed from `models.json`) and keeps the abandoned chat lines.
 
@@ -145,6 +150,7 @@ curl -sS $API/settings
 curl -sS -X PUT $API/settings -H 'Content-Type: application/json' -d '<the object from GET /settings, edited>'
 curl -sS -X POST $API/settings/reset
 curl -sS "$API/usage?month=2026-12"
+curl -sS $API/articles/<article-id>/usage                  # spend per step and model
 ```
 
 Models are fixed per article when it is created (from the settings at that moment). Changing settings later affects new articles only.
