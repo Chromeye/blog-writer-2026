@@ -110,6 +110,23 @@ async def test_thinking_uses_thinking_budget_and_temperature(llm_mock):
     assert body["chat_template_kwargs"] == {"enable_thinking": True}
 
 
+@pytest.mark.parametrize(("thinking", "budget"), [(True, 30000), (False, 10000)])
+async def test_max_completion_tokens_field_for_openai(llm_mock, thinking, budget):
+    """OpenAI's newer models refuse `max_tokens` (400 Unsupported parameter)."""
+    llm_mock.respond(completion("x"))
+    a = OpenAICompatibleAdapter(
+        ep(
+            "a",
+            thinking_control="reasoning_effort",
+            max_tokens_field="max_completion_tokens",
+        )
+    )
+    await a.generate(MSGS, schema=None, thinking=thinking)
+    body = json.loads(llm_mock.last.content)
+    assert body["max_completion_tokens"] == budget
+    assert "max_tokens" not in body
+
+
 async def test_no_temperature_when_unset(llm_mock):
     llm_mock.respond(completion("x"))
     await OpenAICompatibleAdapter(ep("a")).generate(MSGS, schema=None, thinking=False)
