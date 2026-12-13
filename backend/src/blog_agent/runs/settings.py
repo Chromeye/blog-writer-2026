@@ -8,18 +8,22 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from blog_agent.graph.context import RunParams
 from blog_agent.llm.registry import ModelEntry, default_choice
 
+# Defaults live in RunParams (graph/context.py); only the bounds live here.
+# validate_default: a RunParams default outside these bounds fails loudly.
+_DEFAULTS = RunParams()
+
 
 class AppSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", validate_default=True)
 
     thinking_model: str
     fast_model: str
-    word_target: int = Field(2000, ge=300, le=6000)
-    doc_relevance_cutoff: float = Field(0.5, ge=0.1, le=0.95)
-    max_cycles: int = Field(3, ge=1, le=6)
-    max_feedback_cycles: int = Field(2, ge=0, le=5)
-    max_results: int = Field(2, ge=1, le=10)
-    max_doc_chars: int = Field(12000, ge=2000, le=50000)
+    word_target: int = Field(_DEFAULTS.word_target, ge=300, le=6000)
+    doc_relevance_cutoff: float = Field(_DEFAULTS.doc_relevance_cutoff, ge=0.1, le=0.95)
+    max_cycles: int = Field(_DEFAULTS.max_cycles, ge=1, le=6)
+    max_feedback_cycles: int = Field(_DEFAULTS.max_feedback_cycles, ge=0, le=5)
+    max_results: int = Field(_DEFAULTS.max_results, ge=1, le=10)
+    max_doc_chars: int = Field(_DEFAULTS.max_doc_chars, ge=2000, le=50000)
 
 
 def default_settings(models: dict[str, ModelEntry]) -> AppSettings:
