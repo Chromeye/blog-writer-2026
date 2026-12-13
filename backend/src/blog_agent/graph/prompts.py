@@ -202,9 +202,11 @@ Revise the plan using this editor feedback:
 def write_check_prompt(plan: str, docs_text: str) -> list[Message]:
     system = """You are an expert analyser. You task is to decide if you have enough documents to write an article
 according to the plan provided."""
-    user = f"""Below you will find the plan and the articles. Cast your verdict as either 'write' or 'research'.
+    user = f"""Below you will find the plan and the articles. Cast your verdict as either 'write' or 'research'. Make sure
+the plan is fully covered by the articles. If you think the plan is not fully covered, your verdict should be 'research'.
 
-If your verdict is 'research', deliver a list of questions to your researcher colleague.
+If your verdict is 'research', deliver a list of questions to your researcher colleague. The questions should be specific and 
+relevant to the plan. Do not ask for more articles, only ask questions that will help you write the article.
 
 <plan>{plan}</plan>
 
@@ -234,7 +236,7 @@ The context documents have been verified to cover the plan well and you should b
 following the plan closely. Abide by the following rules:
 {tone_rule}{instructions}
 """
-    user = f"""Write the article, quoting sources for the plan:
+    user = f"""Write the article, quoting sources from the provided context documents. 
 <plan>{plan}</plan>
 using the context provided in the following articles
 {docs_text}
@@ -254,7 +256,7 @@ You are supplied with a plan and clear set of instructions that the article writ
 You have to decide whether the article plan is implemented and istructions followed.
 """
     user = f"""Make sure the article is according to the plan and follows the instructions. If not, write concrete
-feedback with list of amends. The feedback is to the article editors. Make it concise. If plan and instructions are
+feedback with list of amends. This is the feedback to the article editors. Make it concise. If plan and instructions are
 completely satisfied, give the article a PASS grade by just replying '_PASS_', nothing else, no preamble.
 
 Either provide feedback or say '_PASS_'
@@ -269,7 +271,6 @@ Below are additional instructions to validate:
 
 <instructions>
 {instructions}
-- List each claim with a missing citation so the editor can add it.
 </instructions>
 
 Here is the article to review:
@@ -282,8 +283,8 @@ An exmaple feedback:
 
 - Section <section_title> does not comply with the plan. It is too ambiguous and vague. Correct it with greater focus on
 <concrete_recommendation>
-- Claim <claim_quote> has no citation to source material. Either find it in the sources you have or drop the claim
-- You have used '_' too frequently. Rework/ rephrase 3 occurences of the long dash to make your writing resemble human output more.
+- Claim <claim_quote> has no citation to source material at the end of the sentence. Either find it in the sources you have or drop the claim.
+- You have used '_' too frequently. Rework/ rephrase unneeded occurences of the long dash to make your writing resemble human output more.
 """
     return _msgs(system, user)
 

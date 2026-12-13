@@ -113,7 +113,6 @@ def test_validator_prompt():
     _shape(msgs)
     u = msgs[1]["content"]
     assert "'_PASS_'" in u and "PLAN" in u and "ART" in u and "- rule" in u
-    assert "List each claim with a missing citation" in u
 
 
 def test_write_with_feedback_prompt():
