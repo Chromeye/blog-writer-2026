@@ -162,6 +162,28 @@ async def test_reply_rejects_bad_payloads(make_client):
         assert len((await detail(c, aid))["messages"]) == n
 
 
+async def test_agent_review_reply_on_a_completed_article(make_client):
+    llm = script(
+        writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+        validator=[ok("_PASS_"), ok("- fix it"), ok("_PASS_")],
+    )
+    async with make_client(llm) as (c, deps):
+        aid = await completed(c, deps)
+        d = await detail(c, aid)
+        assert d["article"]["pending_interrupt"]["options"] == [
+            {"id": "agent_review", "label": "Review with the agent"}
+        ]
+        r = await c.post(f"/api/articles/{aid}/reply", json={"option": "agent_review"})
+        assert r.status_code == 202
+        assert r.json()["status"] == "editing"
+        await settle(deps, aid)
+        d = await detail(c, aid)
+        assert d["article"]["status"] == "completed"
+        assert d["article"]["article_md"] == "ARTICLE 2"
+        users = [m["text"] for m in d["messages"] if m["role"] == "user"]
+        assert users[-1] == "Review with the agent"
+
+
 async def test_reply_retry_cancel_conflicts(make_client):
     async with make_client(script()) as (c, deps):
         aid = await at_plan(c, deps)
