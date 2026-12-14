@@ -16,7 +16,7 @@ Config: `.env`, `deploy/models.json` and `blog_samples/<company>/*.md`, all in t
 
 ## 2. Deploy on the server
 
-The server runs db, api and web in Docker under `/opt/blog-agent`. The api and web containers join the server's shared `proxy` network. The server's own Caddy serves them under your domain.
+The server runs db, api and web in Docker under `/opt/blog-writer-2026`. The api and web containers join the server's shared `proxy` network. The server's own Caddy serves them under your domain.
 
 **On the Mac:**
 
@@ -35,7 +35,7 @@ tar -xzf /tmp/blog-agent-bundle-*.tar.gz -C /tmp
 
 Claude installs or updates the app, loads your articles (first install only), tests it, sets up the weekly backup, and gives you the Caddy block to add for your domain.
 
-The bundle carries your `.env`, `models.json`, tone samples and database. Make a new one whenever you change any of them. For a code change only, on the server: `cd /opt/blog-agent && git pull && deploy/compose.sh up -d --build`.
+The bundle carries your `.env`, `models.json`, tone samples and database. Make a new one whenever you change any of them. For a code change only, on the server: `cd /opt/blog-writer-2026 && git pull && deploy/compose.sh up -d --build`.
 
 ## Models
 

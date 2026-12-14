@@ -36,7 +36,7 @@ cp deploy/DEPLOY_AGENT.md "$b/"
 cp deploy/models.json "$b/models.json"
 COPYFILE_DISABLE=1 cp -R blog_samples "$b/blog_samples"
 grep -v -e '^LOCAL_LLM_URL=' -e '^BACKUP_DIR=' .env > "$b/.env"
-printf 'LOCAL_LLM_URL=%s\nBACKUP_DIR=/opt/blog-agent-backups\n' "$url" >> "$b/.env"
+printf 'LOCAL_LLM_URL=%s\nBACKUP_DIR=/opt/blog-writer-2026-backups\n' "$url" >> "$b/.env"
 
 deploy/compose.sh up -d --wait db >/dev/null
 deploy/compose.sh exec -T db pg_dump -U blog -Fc blog > "$b/db.dump" \

@@ -16,23 +16,23 @@ docker network inspect proxy >/dev/null 2>&1 && echo "proxy network exists" || e
 
 If the `proxy` network is missing, create it (`docker network create proxy`) and tell the owner their Caddy container must join it. That change is theirs to make.
 
-## 2. Code in /opt/blog-agent
+## 2. Code in /opt/blog-writer-2026
 
-First install (`/opt/blog-agent` doesn't exist):
+First install (`/opt/blog-writer-2026` doesn't exist):
 
 ```sh
-sudo mkdir -p /opt/blog-agent /opt/blog-agent-backups
-sudo chown "$USER": /opt/blog-agent /opt/blog-agent-backups
-chmod 700 /opt/blog-agent-backups
-git clone https://github.com/Chromeye/blog-writer-2026.git /opt/blog-agent
+sudo mkdir -p /opt/blog-writer-2026 /opt/blog-writer-2026-backups
+sudo chown "$USER": /opt/blog-writer-2026 /opt/blog-writer-2026-backups
+chmod 700 /opt/blog-writer-2026-backups
+git clone https://github.com/Chromeye/blog-writer-2026.git /opt/blog-writer-2026
 ```
 
-Update (it exists): `cd /opt/blog-agent && git pull`
+Update (it exists): `cd /opt/blog-writer-2026 && git pull`
 
 ## 3. Put the bundle's files in place
 
 ```sh
-cd /opt/blog-agent
+cd /opt/blog-writer-2026
 install -m 600 /tmp/blog-agent-bundle/.env .env
 install -m 644 /tmp/blog-agent-bundle/models.json deploy/models.json
 rm -rf blog_samples && cp -R /tmp/blog-agent-bundle/blog_samples blog_samples
@@ -80,9 +80,9 @@ If that fails, tell the owner the server can't reach `LOCAL_LLM_URL`. Don't chan
 ## 7. Weekly backup
 
 ```sh
-deploy/backup.sh               # writes a db dump + config archive to /opt/blog-agent-backups
-( crontab -l 2>/dev/null | grep -v 'blog-agent/deploy/backup.sh'; \
-  echo '0 3 * * 0 /opt/blog-agent/deploy/backup.sh >> /opt/blog-agent-backups/backup.log 2>&1' ) | crontab -
+deploy/backup.sh               # writes a db dump + config archive to /opt/blog-writer-2026-backups
+( crontab -l 2>/dev/null | grep -v 'deploy/backup.sh'; \
+  echo '0 3 * * 0 /opt/blog-writer-2026/deploy/backup.sh >> /opt/blog-writer-2026-backups/backup.log 2>&1' ) | crontab -
 ```
 
 ## 8. Clean up
