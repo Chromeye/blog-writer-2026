@@ -1,5 +1,9 @@
-# Blog Agent: run with deploy/compose.sh (it supplies the repo-root .env).
-# Needs the external `proxy` network once per host: docker network create proxy
+# Blog Agent. Always run through deploy/compose.sh (it supplies the repo-root .env).
+#   Mac (dev):   deploy/compose.sh up -d db         Postgres only, on 127.0.0.1:5433
+#   Server:      deploy/compose.sh up -d --build    db, api, web
+# On the server, api and web join the external `proxy` network (docker network create proxy)
+# and answer there as blog-agent-api:8000 and blog-agent-web:3000 for the host's own Caddy.
+# They publish no ports.
 name: blog-agent
 
 x-logging: &logging
@@ -63,23 +67,6 @@ services:
     networks:
       proxy:
         aliases: [blog-agent-web]
-    restart: unless-stopped
-    logging: *logging
-
-  # Local full-stack check only (--profile local): the production proxy lives elsewhere.
-  caddy:
-    image: caddy:2.11.9-alpine
-    profiles: [local]
-    environment:
-      BLOG_SITE_ADDRESS: ":8088"
-      BLOG_ALLOWED_IPS: ${BLOG_ALLOWED_IPS:-private_ranges}
-    ports:
-      - "127.0.0.1:8088:8088"
-    volumes:
-      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
-      - ./Caddyfile.snippet:/etc/caddy/Caddyfile.snippet:ro
-    networks:
-      - proxy
     restart: unless-stopped
     logging: *logging
 

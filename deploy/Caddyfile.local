@@ -1,7 +1,0 @@
-# Local full-stack check (deploy/compose.sh --profile local): the same site block
-# a production proxy uses, on http://localhost:8088.
-{
-	admin off
-}
-
-import /etc/caddy/Caddyfile.snippet

@@ -54,12 +54,13 @@ class AnthropicAdapter(ProviderAdapter):
     def _build_client(
         entry: ModelEntry, env: Mapping[str, str]
     ) -> AsyncAnthropic | AsyncAnthropicBedrock:
+        # Empty or unset key: let the SDK do its default credential lookup
+        # (Bedrock: AWS_BEARER_TOKEN_BEDROCK, then the AWS credential chain).
+        key = env.get(entry.api_key_env, "") if entry.api_key_env else ""
         if entry.platform == "bedrock":
             return AsyncAnthropicBedrock(
-                aws_region=entry.aws_region, timeout=entry.timeout_s
+                api_key=key or None, aws_region=entry.aws_region, timeout=entry.timeout_s
             )
-        # Empty or unset key: let the SDK do its default credential lookup.
-        key = env.get(entry.api_key_env, "") if entry.api_key_env else ""
         return AsyncAnthropic(
             api_key=key or None, base_url=entry.base_url, timeout=entry.timeout_s
         )

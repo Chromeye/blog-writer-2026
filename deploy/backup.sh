@@ -52,7 +52,8 @@ trap 'rm -f "$db.partial" "$cfg.partial"' EXIT
 
 config=(.env deploy/models.json)
 [[ -d "$root/blog_samples" ]] && config+=(blog_samples)
-tar -czf "$cfg.partial" -C "$root" "${config[@]}" || die "could not archive the config"
+# COPYFILE_DISABLE: macOS tar would otherwise add ._* metadata files (read as tone samples on Linux).
+COPYFILE_DISABLE=1 tar -czf "$cfg.partial" -C "$root" "${config[@]}" || die "could not archive the config"
 
 mv "$db.partial" "$db"
 mv "$cfg.partial" "$cfg"

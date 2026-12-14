@@ -46,6 +46,7 @@
       "provider": "anthropic",
       "platform": "bedrock",
       "aws_region": "us-east-1",
+      "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
       "model": "global.anthropic.claude-opus-5-5",
       "thinking_control": "anthropic_effort",
       "effort_thinking": "high",

@@ -273,6 +273,18 @@ def test_bedrock_client_chosen():
     assert a._client.aws_region == "eu-west-1"
 
 
+def test_bedrock_key_from_api_key_env(monkeypatch):
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    a = AnthropicAdapter(
+        ep_claude(
+            platform="bedrock", aws_region="eu-west-1", api_key_env="MY_BEDROCK_KEY"
+        ),
+        env={"MY_BEDROCK_KEY": "bedrock-key"},
+    )
+    assert isinstance(a._client, AsyncAnthropicBedrock)
+    assert a._client.api_key == "bedrock-key"
+
+
 @pytest.mark.live
 @pytest.mark.skipif(
     not os.environ.get("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY not set"
