@@ -125,6 +125,18 @@ def test_write_with_feedback_prompt():
     assert "[1]" in u and "## Sources" in u
 
 
+def test_write_with_feedback_prompt_editor_wins():
+    msgs = write_with_feedback_prompt("FB", "ART", "PLAN", "DOCS", "NOTES")
+    assert "The editor's requests take precedence" in msgs[1]["content"]
+
+
+def test_validator_prompt_has_no_editor_notes():
+    # Owner decision 2026-12-14: the reviewer does not see the editor's messages.
+    text = "\n".join(m["content"] for m in validator_prompt("P", "A", "I"))
+    assert "editor's requests" not in text
+    assert "Notes from the editor" not in text
+
+
 def test_router_prompt():
     opts = [
         {"id": "change_topic", "label": "Change topic", "needs_text": True},

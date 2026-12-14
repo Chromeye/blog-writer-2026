@@ -27,6 +27,7 @@ ONE_MORE_ROUND = "one_more_round"
 OVERRIDE = "override"
 FINISH = "finish"
 FEEDBACK = "feedback"
+AGENT_REVIEW = "agent_review"
 
 
 class HumanReply(TypedDict, total=False):
@@ -105,6 +106,7 @@ VALIDATOR_EMPTY_OPTIONS: list[Option] = [
     _opt(OVERRIDE, "Override", needs_text=True),
     _opt(FINISH, "Finish the article as is"),
 ]
+FINISHED_OPTIONS: list[Option] = [_opt(AGENT_REVIEW, "Review with the agent")]
 
 
 def question(
@@ -143,6 +145,9 @@ async def resolve_reply(
         return HumanChoice(option, text)
     if text is None:
         return None
+    if q["kind"] == "finished":
+        # Typed text on a finished article is always feedback for one rewrite.
+        return HumanChoice(FEEDBACK, text)
     if not ids:
         return HumanChoice(FEEDBACK, text)
     try:

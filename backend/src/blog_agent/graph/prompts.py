@@ -301,6 +301,9 @@ Feedback as follows:
 {feedback}
 </feedback>
 
+The editor's requests take precedence. If reviewer feedback contradicts the editor's feedback or the editor's notes in chat,
+follow the editor and ignore that part of the reviewer feedback.
+
 Article to apply feedback to:
 <article>
 {article}

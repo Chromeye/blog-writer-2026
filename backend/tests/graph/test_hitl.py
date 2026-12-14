@@ -10,9 +10,11 @@ from blog_agent.graph.hitl import (
     APPROVE,
     CANCEL,
     CHANGE_TOPIC,
+    AGENT_REVIEW,
     EMPTY_OUTPUT_OPTIONS,
     FEEDBACK,
     FINISH,
+    FINISHED_OPTIONS,
     LOWER_CUTOFF,
     MAX_CYCLES_OPTIONS,
     NO_QUERIES_OPTIONS,
@@ -173,6 +175,23 @@ async def test_resolve_text_without_options_is_feedback():
     got = await resolve_reply({"text": "shorter intro please"}, q, llm)
     assert got == HumanChoice(FEEDBACK, "shorter intro please")
     assert llm.calls == []
+
+
+async def test_finished_text_is_feedback_without_router():
+    llm = FakeLLM({})
+    q = question("finished", 6, "Done.", FINISHED_OPTIONS)
+    got = await resolve_reply({"text": "review it with the agent"}, q, llm)
+    assert got == HumanChoice(FEEDBACK, "review it with the agent")
+    assert llm.calls == []
+
+
+async def test_finished_agent_review_button():
+    llm = FakeLLM({})
+    q = question("finished", 6, "Done.", FINISHED_OPTIONS)
+    got = await resolve_reply({"option": "agent_review"}, q, llm)
+    assert got == HumanChoice(AGENT_REVIEW, None)
+    assert _ids(FINISHED_OPTIONS) == ["agent_review"]
+    assert _labels(FINISHED_OPTIONS) == ["Review with the agent"]
 
 
 async def test_resolve_text_routed_by_model():
