@@ -22,6 +22,7 @@ from blog_agent.graph.context import RunContext, RunParams
 from blog_agent.graph.hitl import (
     APPROVE,
     CANCEL,
+    FINISH,
     NO_REPLY,
     WRITE_ANYWAY,
     HumanReply,
@@ -30,6 +31,7 @@ from blog_agent.graph.hitl import (
 )
 from blog_agent.llm.registry import ModelChoice, ModelEntry, RegistryError, call_cost
 from blog_agent.llm.types import LLMOutputError, Usage
+from blog_agent.runs.budget import paid_call_refusal
 from blog_agent.runs.events import EventBus
 from blog_agent.runs.revert import finished_checkpoint
 from blog_agent.runs.settings import run_params, settings_from_data
@@ -66,6 +68,10 @@ MAX_REPLY_CHARS = 10_000
 
 class Conflict(Exception):
     """The request doesn't fit the article's state (the API turns it into 409)."""
+
+
+class BudgetRefused(ValueError):
+    """A queued run reached its slot after the monthly cap: it fails with this text."""
 
 
 class BadReply(ValueError):
@@ -195,8 +201,11 @@ class RunManager:
         context_for: ContextFactory,
         models: dict[str, ModelEntry],
         max_concurrent: int,
+        *,
+        spend_cap: float | None = None,
     ) -> None:
         self._graph = graph
+        self._spend_cap = spend_cap
         self._repo = repo
         self._bus = bus
         self._context_for = context_for
@@ -211,6 +220,29 @@ class RunManager:
         self._reverting: set[UUID] = set()
 
     # --- public ----------------------------------------------------------------------
+
+    @property
+    def spend_cap(self) -> float | None:
+        """Monthly cap in USD for paid models (`MONTHLY_SPEND_CAP_USD`); None = none."""
+        return self._spend_cap
+
+    async def _check_budget_for_run(self, article: Article) -> None:
+        """As `_check_budget`, for a queued run: the run fails with the message."""
+        try:
+            await self._check_budget(article)
+        except Conflict as exc:
+            raise BudgetRefused(str(exc)) from None
+
+    async def _check_budget(self, article: Article) -> None:
+        """Refuse (409) a call that would resume a paid article past the monthly cap."""
+        refusal = await paid_call_refusal(
+            self._repo,
+            self._models,
+            self._spend_cap,
+            (article.thinking_model, article.fast_model),
+        )
+        if refusal is not None:
+            raise Conflict(refusal)
 
     async def start(self, article_id: UUID) -> None:
         """Schedule the article's first run (from its topic)."""
@@ -294,6 +326,8 @@ class RunManager:
                 raise BadReply(
                     "A finished article cannot be cancelled; use Keep previous version"
                 )
+            if option not in (CANCEL, FINISH):  # neither calls a model
+                await self._check_budget(article)
             await self._say(
                 article_id,
                 "user",
@@ -330,6 +364,7 @@ class RunManager:
                 raise KeyError(article_id)
             if article.status != "failed":
                 raise Conflict("Only a failed article can be retried")
+            await self._check_budget(article)
             snap = await self._graph.aget_state(_config(article_id))
             graph_input: Any
             if not snap.values and not snap.next:
@@ -515,6 +550,9 @@ class RunManager:
             run.article = await self._update(run.id, status="queued")
         async with self._slots:
             if run.article.status == "queued":
+                # The wait list is unbounded: a burst accepted below the cap is
+                # re-checked here, so it can't all run once the cap is passed.
+                await self._check_budget_for_run(run.article)
                 stage_status = status_for_stage(
                     run.article.stage, editing=run.article.edit_round > 0
                 )

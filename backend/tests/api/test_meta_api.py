@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from blog_agent.api.app import create_app
@@ -159,6 +161,7 @@ async def test_open_app_deps_wires_real_services(monkeypatch, tmp_path, tone_dir
     monkeypatch.setenv("CRAWL_FARM_URL", "http://farm.invalid")
     monkeypatch.setenv("CRAWL_FARM_KEY", "x")
     monkeypatch.setenv("MAX_CONCURRENT_RUNS", "1")
+    monkeypatch.setenv("MONTHLY_SPEND_CAP_USD", "25")
 
     # A row left "running" by a previous process is failed by recover().
     repo = Repo(pool)
@@ -168,6 +171,47 @@ async def test_open_app_deps_wires_real_services(monkeypatch, tmp_path, tone_dir
     async with deps_module.open_app_deps() as deps:
         assert list(deps.models) == ["m1"]
         assert deps.tone.companies() == ["chromeye", "streameye"]
+        assert deps.manager.spend_cap == 25.0
         await deps.repo.ping()
         got = await deps.repo.get_article(art.id)
         assert got is not None and got.status == "failed"
+
+
+async def spend(deps, amount):
+    from blog_agent.llm.registry import ModelChoice
+
+    a = await deps.repo.create_article(
+        "t", "streameye", "", ModelChoice("think-a", "fast-a")
+    )
+    await deps.repo.add_llm_call(a.id, "writer", "think-a", 1, 1, amount)
+
+
+async def test_budget_without_a_cap(make_client):
+    async with make_client() as (c, deps):
+        await spend(deps, 41.3)
+        b = (await c.get("/api/budget")).json()
+        now = datetime.now(UTC)
+        assert b == {
+            "month": f"{now.year:04d}-{now.month:02d}",
+            "spent_usd": pytest.approx(41.3),
+            "cap_usd": None,
+            "state": "none",
+        }
+
+
+@pytest.mark.parametrize(
+    ("spent", "state"), [(10.0, "ok"), (41.3, "warning"), (50.0, "reached")]
+)
+async def test_budget_states(make_client, spent, state):
+    async with make_client(spend_cap=50.0) as (c, deps):
+        await spend(deps, spent)
+        b = (await c.get("/api/budget")).json()
+        assert (b["state"], b["cap_usd"]) == (state, 50.0)
+        assert b["spent_usd"] == pytest.approx(spent)
+
+
+async def test_budget_is_in_the_openapi_schema(make_client):
+    async with make_client() as (c, _deps):
+        schema = (await c.get("/openapi.json")).json()
+        assert "get" in schema["paths"]["/api/budget"]
+        assert "BudgetReport" in schema["components"]["schemas"]

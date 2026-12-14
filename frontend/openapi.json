@@ -399,6 +399,47 @@
         "title": "ArticleSummary",
         "type": "object"
       },
+      "BudgetReport": {
+        "properties": {
+          "cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Usd"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "spent_usd": {
+            "title": "Spent Usd",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "ok",
+              "warning",
+              "reached"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "spent_usd",
+          "cap_usd",
+          "state"
+        ],
+        "title": "BudgetReport",
+        "type": "object"
+      },
       "ChatMessage": {
         "properties": {
           "article_id": {
@@ -1328,6 +1369,25 @@
           }
         },
         "summary": "Article Usage"
+      }
+    },
+    "/api/budget": {
+      "get": {
+        "description": "This month's paid-model spend against MONTHLY_SPEND_CAP_USD (UTC month).",
+        "operationId": "budget_api_budget_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Budget"
       }
     },
     "/api/companies": {

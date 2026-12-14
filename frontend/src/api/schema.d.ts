@@ -165,6 +165,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Budget
+         * @description This month's paid-model spend against MONTHLY_SPEND_CAP_USD (UTC month).
+         */
+        get: operations["budget_api_budget_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/companies": {
         parameters: {
             query?: never;
@@ -438,6 +458,20 @@ export interface components {
             updated_at: string;
             /** Word Count */
             word_count: number;
+        };
+        /** BudgetReport */
+        BudgetReport: {
+            /** Cap Usd */
+            cap_usd: number | null;
+            /** Month */
+            month: string;
+            /** Spent Usd */
+            spent_usd: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "none" | "ok" | "warning" | "reached";
         };
         /** ChatMessage */
         ChatMessage: {
@@ -962,6 +996,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    budget_api_budget_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetReport"];
                 };
             };
         };

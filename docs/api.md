@@ -38,17 +38,20 @@ All paths are under `/api`.
 | `PUT /settings` | 200 saved settings | 422 (`detail` is a list, as for field validation) |
 | `POST /settings/reset` | 200 default settings | |
 | `GET /usage?month=YYYY-MM` | 200 month totals and per-model rows (default: current UTC month) | 422 bad month |
+| `GET /budget` | 200 `{month, spent_usd, cap_usd, state}` for the current UTC month; `cap_usd` is `null` with no cap; `state` is `none`, `ok`, `warning` (80% or more) or `reached` | |
 | `GET /articles?q=&sort=` | 200 `{items, counters}`; `sort` is `date_desc` (default), `date_asc`, `title_asc`, `title_desc` | 422 bad sort |
-| `POST /articles` | 201 the new article (the run is started) | 422 unknown company, model problem, empty topic |
+| `POST /articles` | 201 the new article (the run is started) | 409 monthly budget reached (paid models); 422 unknown company, model problem, empty topic |
 | `GET /articles/{id}` | 200 `{article, messages}` | 404 |
-| `POST /articles/{id}/reply` | 202 the updated article | 404; 409 not waiting for a reply, or already running; 422 reply does not fit the question, or option `cancel` on an article with `completed_at` set |
-| `POST /articles/{id}/retry` | 202 the article, queued again | 404; 409 not failed, or already running |
+| `POST /articles/{id}/reply` | 202 the updated article | 404; 409 not waiting for a reply, already running, or monthly budget reached (paid models, any option but `cancel` and `finish`); 422 reply does not fit the question, or option `cancel` on an article with `completed_at` set |
+| `POST /articles/{id}/retry` | 202 the article, queued again | 404; 409 not failed, already running, or monthly budget reached (paid models) |
 | `POST /articles/{id}/revert` | 202 the article, queued; it ends `completed` at its last finished version | 404; 409 never finished, already at its finished version, already cancelled, there is no finished version to go back to, or another request is working on it |
 | `POST /articles/{id}/cancel` | 200 the cancelled article | 404; 409 already cancelled or completed (`completed_at` set) |
 | `DELETE /articles/{id}` | 204 (stops the run, removes thread, row and chat) | 404; 409 another request is working on it |
 | `GET /articles/{id}/export.md` | 200 Markdown with front matter, as an attachment (`filename` is ASCII, `filename*` keeps a non-ASCII title) | 404; 409 no article text yet |
 | `GET /articles/{id}/events` | 200 `text/event-stream` | 404 |
 | `GET /articles/{id}/usage` | 200 list of `{role, model_id, calls, input_tokens, output_tokens, cost_usd}`, one row per step (model role) and model, in pipeline order; edit passes included; `[]` before the first model call | 404 |
+
+**Monthly spend cap.** With `MONTHLY_SPEND_CAP_USD` set (in `.env`; no endpoint changes it), once this month's recorded spend (`llm_calls.cost_usd`, UTC month; Tavily not counted) reaches the cap, create, reply (except options `cancel` and `finish`) and retry answer 409 for an article that uses a paid model (`local: false`), e.g. `"Monthly budget reached ($50.12 of $50.00). Articles using only local models still work."`. The refused reply is not saved. Articles with only local models, revert, cancel, delete and reads are never refused; runs already running finish; a run waiting in the queue is checked again when it gets its slot and fails with the same message.
 
 Revert needs no model (it works even if the article's model was removed from `models.json`) and keeps the abandoned chat lines.
 
@@ -151,6 +154,7 @@ curl -sS "$API/articles?q=codec&sort=title_asc"
 curl -sS $API/settings
 curl -sS -X PUT $API/settings -H 'Content-Type: application/json' -d '<the object from GET /settings, edited>'
 curl -sS -X POST $API/settings/reset
+curl -sS $API/budget                                      # spend against the monthly cap
 curl -sS "$API/usage?month=2026-12"
 curl -sS $API/articles/<article-id>/usage                  # spend per step and model
 ```

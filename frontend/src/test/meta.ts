@@ -14,6 +14,7 @@ export function metaResponse(req: Request, usage: StepUsage[] = []): Response | 
   const path = new URL(req.url).pathname;
   if (path === "/api/models") return Response.json(testModels);
   if (path === "/api/settings") return Response.json({ word_target: 2000 });
+  if (path === "/api/budget") return Response.json({ month: "2026-12", spent_usd: 0, cap_usd: null, state: "none" });
   if (/^\/api\/articles\/[^/]+\/usage$/.test(path)) return Response.json(usage);
   return undefined;
 }

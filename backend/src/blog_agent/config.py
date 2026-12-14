@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -22,6 +22,14 @@ class EnvSettings(BaseSettings):
     tone_samples_dir: Path
     app_env: Literal["dev", "prod"] = "dev"
     max_concurrent_runs: int = Field(2, ge=1)
+    # USD per calendar month (UTC) for paid models; None = no cap (runs/budget.py).
+    monthly_spend_cap_usd: float | None = Field(None, ge=0)
+
+    @field_validator("monthly_spend_cap_usd", mode="before")
+    @classmethod
+    def _empty_cap_is_none(cls, value: object) -> object:
+        # `MONTHLY_SPEND_CAP_USD=` as shipped in .env.example means "no cap".
+        return None if value == "" else value
 
 
 def load_env_file(path: Path = REPO_ROOT / ".env") -> None:

@@ -11,6 +11,7 @@ export type Counters = S["Counters"];
 export type AppSettings = S["AppSettings"];
 export type ModelInfo = S["ModelInfo"];
 export type UsageReport = S["UsageReport"];
+export type BudgetReport = S["BudgetReport"];
 export type PendingQuestion = S["PendingQuestion"];
 export type Option = S["Option"];
 export type Source = S["Source"];

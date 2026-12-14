@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Article, ChatMessage } from "@/api/types";
 import { useArticleInFlight } from "@/hooks/useArticleInFlight";
+import { budgetOf } from "@/test/budget";
 import { makeArticle, makeMessage } from "@/test/factories";
+import { testModels } from "@/test/meta";
 import { ChatPanel } from "./ChatPanel";
 
 const fetchMock = vi.fn();
@@ -265,5 +267,68 @@ describe("ChatPanel", () => {
     );
     expect(screen.getByPlaceholderText("Reply…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Stop:/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ChatPanel at the monthly cap", () => {
+  const BLOCKED = "Monthly budget reached. Articles using only local models still work.";
+
+  function withBudget(state: "reached" | "warning") {
+    fetchMock.mockImplementation(async (req: Request) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/budget") return Response.json(budgetOf(state, 50, 50));
+      if (path === "/api/models") return Response.json(testModels);
+      return replyResponse();
+    });
+  }
+
+  it("locks the options and the reply box for a paid article", async () => {
+    withBudget("reached");
+    renderChat(noRelevantArticle(), noRelevantMessages());
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Change topic and retry/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Lower the relevance cutoff and retry" })).toBeDisabled();
+    expect(screen.getByRole("textbox")).toBeDisabled();
+  });
+
+  it("leaves a local-model article alone", async () => {
+    withBudget("reached");
+    renderChat(makeArticle({ ...noRelevantArticle(), thinking_model: "fast" }), noRelevantMessages());
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(BLOCKED)).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("keeps Finish the article as is, which calls no model", async () => {
+    withBudget("reached");
+    const q = {
+      kind: "validator_empty",
+      stage: 5,
+      message: "The validator returned nothing.",
+      options: [
+        { id: "retry_no_thinking", label: "Retry without thinking", primary: true },
+        { id: "override", label: "Override with my feedback", needs_text: true },
+        { id: "finish", label: "Finish the article as is" },
+      ],
+      details: {},
+    };
+    renderChat(
+      makeArticle({ status: "needs_input", pending_interrupt: q as never }),
+      [makeMessage({ id: 1, role: "agent", text: q.message, options: q.options })],
+    );
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Finish the article as is" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retry without thinking" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Override with my feedback/ })).toBeDisabled();
+  });
+
+  it("changes nothing at the 80% warning", async () => {
+    withBudget("warning");
+    renderChat(noRelevantArticle(), noRelevantMessages());
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(BLOCKED)).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.getByRole("textbox")).toBeEnabled();
   });
 });

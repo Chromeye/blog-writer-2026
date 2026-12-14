@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import { useReply } from "@/api/queries";
 import { pendingQuestion, type Article, type ChatMessage, type Option } from "@/api/types";
+import { useBudgetBlocked } from "@/hooks/useBudgetBlocked";
 import { useStoredAuthor } from "@/hooks/useStoredAuthor";
+import { BLOCKED_NOTE, FREE_OPTIONS } from "@/lib/budget";
 import { replyPlaceholder, visibleOptions } from "@/lib/options";
 import { actions, badge, isBusy } from "@/lib/status";
 import { ChatBubble, OptionButtons, WorkingBubble } from "./ChatBubble";
@@ -35,6 +37,7 @@ export function ChatPanel({
 
   const sorted = [...messages].sort((a, b) => a.id - b.id);
   const can = actions(article, inFlight).reply;
+  const blocked = useBudgetBlocked([article.thinking_model, article.fast_model]);
   const question = pendingQuestion(article);
   const options = question ? visibleOptions(question) : [];
   // An arming belongs to the question it was made on.
@@ -117,12 +120,15 @@ export function ChatPanel({
         {sorted.map((m, i) => (
           <ChatBubble key={m.id} message={m} chosen={chosenLabel(i)}>
             {showButtons && m.id === lastAgent?.id && options.length > 0 ? (
-              <OptionButtons options={options} armedId={armed?.id ?? null} disabled={inFlight || !can} onPick={pick} />
+              <OptionButtons options={options} armedId={armed?.id ?? null} isDisabled={(id) => inFlight || !can || (blocked && !FREE_OPTIONS.includes(id))}
+                onPick={pick}
+              />
             ) : null}
           </ChatBubble>
         ))}
         {working ? <WorkingBubble text={article.progress_note || badge(article).text} /> : null}
       </div>
+      {blocked ? <p className="border-t border-border px-5 pt-3 text-[13px] text-action-tint-text">{BLOCKED_NOTE}</p> : null}
       <ReplyBox
         value={text}
         onChange={(v) => {
@@ -132,7 +138,7 @@ export function ChatPanel({
         inputRef={input}
         onSend={submit}
         placeholder={replyPlaceholder(question, armed)}
-        disabled={!can}
+        disabled={!can || blocked}
         sending={inFlight}
         busy={busyNow}
         armed={armed}

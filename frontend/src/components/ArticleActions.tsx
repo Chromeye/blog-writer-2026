@@ -6,6 +6,7 @@ import type { Article, ArticleSummary } from "@/api/types";
 import { actions, LABEL } from "@/lib/status";
 import { Button } from "./Button";
 import { ConfirmButton } from "./ConfirmButton";
+import { useBudgetBlocked } from "@/hooks/useBudgetBlocked";
 
 type Props = {
   article: Article | ArticleSummary;
@@ -21,6 +22,8 @@ export function ArticleActions({ article, inFlight, run, onError }: Props) {
   const cancel = useCancel(article.id);
   const del = useDelete(article.id);
   const a = actions(article, inFlight);
+  // List rows (summaries) carry no models: there the server's 409 explains a refusal.
+  const blocked = useBudgetBlocked("thinking_model" in article ? [article.thinking_model, article.fast_model] : []);
 
   const go = (p: Promise<unknown>) => {
     run(p).catch((e: unknown) =>
@@ -34,7 +37,7 @@ export function ArticleActions({ article, inFlight, run, onError }: Props) {
       {article.status === "failed" && (
         <Button
           variant={a.primary === "retry" ? "primary" : "secondary"}
-          disabled={!a.retry}
+          disabled={!a.retry || blocked}
           onClick={() => go(retry.mutateAsync())}
         >
           {LABEL.retry}

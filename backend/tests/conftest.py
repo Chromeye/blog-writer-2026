@@ -95,7 +95,7 @@ async def graph(pool):
 @pytest_asyncio.fixture
 async def make_manager(pool, graph):
     """Factory: `make_manager(llm_script, *, llm=None, search=None, max_concurrent=2,
-    models=None)` -> `(manager, repo, bus)`.
+    models=None, spend_cap=None)` -> `(manager, repo, bus)`.
 
     One FakeLLM (or `llm`) and one search fake per manager, shared by every run of
     it, so a resumed run continues the script instead of replaying it. Every manager
@@ -109,7 +109,15 @@ async def make_manager(pool, graph):
 
     managers = []
 
-    def make(llm_script=None, *, llm=None, search=None, max_concurrent=2, models=None):
+    def make(
+        llm_script=None,
+        *,
+        llm=None,
+        search=None,
+        max_concurrent=2,
+        models=None,
+        spend_cap=None,
+    ):
         if models is None:
             models = {
                 "think-a": ep("think-a", use_for=["thinking"]),
@@ -125,7 +133,9 @@ async def make_manager(pool, graph):
             return make_ctx(params=params, llm=the_llm, search=the_search)
 
         repo, bus = Repo(pool), EventBus()
-        manager = RunManager(graph, repo, bus, context_for, models, max_concurrent)
+        manager = RunManager(
+            graph, repo, bus, context_for, models, max_concurrent, spend_cap=spend_cap
+        )
         managers.append(manager)
         return manager, repo, bus
 

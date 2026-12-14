@@ -21,6 +21,7 @@ from blog_agent.db.models import (
 )
 from blog_agent.graph.hitl import HumanReply
 from blog_agent.llm.registry import ModelChoice, RegistryError
+from blog_agent.runs.budget import paid_call_refusal
 from blog_agent.runs.manager import MAX_REPLY_CHARS, BadReply, Conflict
 from blog_agent.runs.settings import ModelCheckError, check_models, settings_from_data
 
@@ -87,6 +88,14 @@ async def create_article(body: NewArticle, deps: Deps) -> Article:
         raise unprocessable(["settings", exc.field], str(exc)) from exc
     except RegistryError as exc:
         raise unprocessable(["settings"], str(exc)) from exc
+    refusal = await paid_call_refusal(
+        deps.repo,
+        deps.models,
+        deps.manager.spend_cap,
+        (settings.thinking_model, settings.fast_model),
+    )
+    if refusal is not None:
+        raise HTTPException(status_code=409, detail=refusal)
     article = await deps.repo.create_article(
         body.topic,
         body.company,

@@ -1507,3 +1507,161 @@ async def test_cancel_on_a_finished_article_that_cannot_be_put_back_fails_it(
 )
 def test_stage_after_reply(q, option, editing, expected):
     assert stage_after_reply(q, option, editing=editing) == expected
+
+
+# --- monthly spend cap ------------------------------------------------------------
+
+CAP = 50.0
+LOCAL_MODELS = {
+    "think-a": ep(
+        "think-a",
+        use_for=["thinking"],
+        local=True,
+        price_in_per_mtok=None,
+        price_out_per_mtok=None,
+    ),
+    "fast-a": ep(
+        "fast-a",
+        use_for=["fast"],
+        local=True,
+        price_in_per_mtok=None,
+        price_out_per_mtok=None,
+    ),
+}
+CAP_MESSAGE = (
+    "Monthly budget reached ($60.00 of $50.00). "
+    "Articles using only local models still work."
+)
+
+
+async def overspend(repo, article_id, amount=60.0):
+    await repo.add_llm_call(article_id, "writer", "think-a", 1, 1, amount)
+
+
+async def assert_untouched(repo, before):
+    after = await repo.get_article(before.id)
+    assert (after.status, after.pending_interrupt) == (
+        before.status,
+        before.pending_interrupt,
+    )
+
+
+async def test_reply_refused_at_cap_for_paid_article(make_manager):
+    m, repo, _ = make_manager(script(), spend_cap=CAP)
+    a = await at_plan_approval(m, repo)
+    await overspend(repo, a.id)
+    before = await repo.get_article(a.id)
+    n_msgs = len(await repo.messages(a.id))
+    with pytest.raises(Conflict) as exc:
+        await m.reply(a.id, dict(APPROVE))
+    assert str(exc.value) == CAP_MESSAGE
+    await assert_untouched(repo, before)
+    assert len(await repo.messages(a.id)) == n_msgs
+    assert not m.is_running(a.id)
+
+
+async def test_feedback_and_agent_review_refused_at_cap(make_manager):
+    m, repo, _ = make_manager(script(), spend_cap=CAP)
+    a = await completed_article(m, repo)
+    await overspend(repo, a.id)
+    for reply in (
+        {"text": "Shorter, please", "author": "Nick"},
+        {"option": "agent_review", "author": "Nick"},
+    ):
+        with pytest.raises(Conflict, match="Monthly budget reached"):
+            await m.reply(a.id, reply)
+        await assert_untouched(repo, a)
+
+
+async def test_reply_cancel_allowed_at_cap(make_manager):
+    m, repo, _ = make_manager(no_queries_script(), spend_cap=CAP)
+    a = await at_no_queries(m, repo)
+    await overspend(repo, a.id)
+    await m.reply(a.id, {"option": "cancel", "author": "Nick"})
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "cancelled"
+
+
+async def test_retry_refused_at_cap(make_manager):
+    m, repo, _ = make_manager(script(query_select=[ValueError("boom")]), spend_cap=CAP)
+    a = await new_article(repo)
+    await m.start(a.id)
+    await finish(m, a.id)
+    await overspend(repo, a.id)
+    with pytest.raises(Conflict, match="Monthly budget reached"):
+        await m.retry(a.id)
+    assert (await repo.get_article(a.id)).status == "failed"
+    assert not m.is_running(a.id)
+
+
+async def test_local_article_not_refused_at_cap(make_manager):
+    m, repo, _ = make_manager(script(), models=LOCAL_MODELS, spend_cap=CAP)
+    a = await at_plan_approval(m, repo)
+    await overspend(repo, a.id)
+    out = await approve(m, a.id)
+    assert out.status == "writing"
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "completed"
+
+
+async def test_running_article_not_stopped_at_cap(make_manager):
+    search = BlockingSearch([[good_hit()]])
+    m, repo, _ = make_manager(script(), search=search, spend_cap=CAP)
+    a = await new_article(repo)
+    await m.start(a.id)
+    await entered(search)
+    await overspend(repo, a.id)
+    search.release.set()
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "needs_input"
+
+
+async def test_no_cap_never_refuses(make_manager):
+    m, repo, _ = make_manager(script())
+    a = await at_plan_approval(m, repo)
+    await overspend(repo, a.id, 1000.0)
+    assert m.spend_cap is None
+    await approve(m, a.id)
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "completed"
+
+
+async def test_queued_paid_run_rechecked_when_it_gets_a_slot(make_manager):
+    """A burst of accepted requests waits in an unbounded queue: each is re-checked
+    when its slot comes, so the overshoot stays within the runs already running."""
+    search = BlockingSearch([[good_hit()], [good_hit()]])
+    m, repo, bus = make_manager(
+        two_runs(), search=search, max_concurrent=1, spend_cap=CAP
+    )
+    first, second = await new_article(repo), await new_article(repo, "Robots")
+    await m.start(first.id)
+    await entered(search)
+    async with bus.subscribe(second.id) as q:
+        await m.start(second.id)
+        await until_status(q, "queued")
+    await overspend(repo, first.id)
+    search.release.set()
+    await finish(m, first.id)
+    await finish(m, second.id)
+    assert (await repo.get_article(first.id)).status == "needs_input"
+    b = await repo.get_article(second.id)
+    assert (b.status, b.error) == ("failed", CAP_MESSAGE)
+    assert search.entries == 1  # the queued run never started its research
+
+
+async def test_finish_allowed_at_cap(make_manager):
+    """Finish the article as is (validator_empty) calls no model: never refused."""
+    from blog_agent.llm.types import EmptyLLMOutput
+
+    m, repo, _ = make_manager(
+        script(validator=[EmptyLLMOutput("validator")] * 2), spend_cap=CAP
+    )
+    a = await at_plan_approval(m, repo)
+    await approve(m, a.id)
+    await finish(m, a.id)
+    a = await repo.get_article(a.id)
+    assert a.pending_interrupt["kind"] == "validator_empty"
+    await overspend(repo, a.id)
+    await m.reply(a.id, {"option": "finish", "author": "Nick"})
+    await finish(m, a.id)
+    assert (await repo.get_article(a.id)).status == "completed"

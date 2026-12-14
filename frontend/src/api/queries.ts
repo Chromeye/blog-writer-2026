@@ -14,6 +14,7 @@ import type {
   Article,
   ArticleDetail,
   ArticleList,
+  BudgetReport,
   Sort,
   StepUsage,
 } from "@/api/types";
@@ -26,6 +27,7 @@ const keys = {
   companies: ["companies"] as const,
   usage: (month: string | undefined) => ["usage", month] as const,
   articleUsage: (id: string) => ["usage", "article", id] as const,
+  budget: ["budget"] as const,
 };
 
 export function useArticles(q: string, sort: Sort) {
@@ -55,8 +57,9 @@ export function useCompanies() {
   });
 }
 
-export function useModels() {
+export function useModels(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.models,
     queryFn: () => call(api.GET("/api/models")),
   });
@@ -74,6 +77,16 @@ export function useUsage(month: string | undefined, enabled = true) {
     enabled,
     queryKey: keys.usage(month),
     queryFn: () => call(api.GET("/api/usage", { params: { query: { month } } })),
+  });
+}
+
+/** This month's spend against the cap. Refetched after every article call (see `writeArticle`). */
+export function useBudget(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: keys.budget,
+    queryFn: () => call<BudgetReport>(api.GET("/api/budget")),
+    refetchInterval: 15000,
   });
 }
 
@@ -109,6 +122,7 @@ export function writeArticle(qc: QueryClient, a: Article): Promise<void> {
   } else {
     void qc.invalidateQueries({ queryKey: key });
   }
+  void qc.invalidateQueries({ queryKey: keys.budget });
   return qc.invalidateQueries({ queryKey: ["articles"] });
 }
 

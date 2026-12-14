@@ -47,6 +47,7 @@ Icons: inline stroke SVG, 1.6–2px stroke, `currentColor`. No emoji.
 
 - Left nav, 220–260px, white, right border: wordmark (links home) → **Start Article** (primary) → **Start Research** (disabled, dashed, "PHASE 2" tag) → nav links **Articles**, **Settings** (active item uses `action.tint`) → footer "Internal tool · a Chromeye X experiment".
 - Content area fluid. On narrow screens the nav stacks above the content (flex-wrap), so there's no fixed sidebar height.
+- **Budget banner** (Plan 4a) at the top of the content area, every screen, from `GET /api/budget`: nothing below 80% or with no cap; at 80% a `warning` banner "80% of this month's budget used ($41.30 of $50.00)."; at the cap an `action.tint` banner (no error colour exists) "Monthly budget reached. Articles using cloud models are paused until next month; local-model articles still work." At the cap, for an article with a paid model, Start, Reply/Submit, the option buttons (except Cancel) and Retry are disabled with the note "Monthly budget reached. Articles using only local models still work."
 
 ## Screens
 
@@ -84,6 +85,7 @@ Shared for the whole office, applies to new runs.
 - Article: word target (default 2 000).
 - Research and review (maps to `ConfigParams`): relevance cutoff, max research rounds, max validator feedback cycles, search results per query. The numbers in the mockup are placeholders: take the real defaults from `ConfigParams`.
 - Save / Reset to defaults.
+- Monthly budget (read-only card above Spend): "$41.30 of $50.00 this month" and "Set by the administrator (MONTHLY_SPEND_CAP_USD)", or "No monthly cap set".
 
 ### Logo mockup (`Logo.dc.html`)
 Light and dark lockups, the X mark at 112/56/32/16px, and the palette swatches.

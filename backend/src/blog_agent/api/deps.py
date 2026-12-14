@@ -70,6 +70,7 @@ async def open_app_deps() -> AsyncIterator[AppDeps]:
             lambda params, choice: build_context(env, params, choice, models),
             models,
             env.max_concurrent_runs,
+            spend_cap=env.monthly_spend_cap_usd,
         )
         try:
             await manager.recover()

@@ -14,6 +14,8 @@ cd frontend && pnpm install && pnpm dev                              # UI at htt
 ```
 Details: [API](docs/api.md), [frontend](frontend/README.md).
 
+Spending limit: set `MONTHLY_SPEND_CAP_USD` in `.env` to stop articles that use paid (cloud) models once the month's recorded spend reaches it (empty: no limit). It can only be changed in `.env` (restart the API); the UI shows it read-only.
+
 ## Docs
 - [Phase 1 functionality](functionality_overview.md)
 - [Technical design](docs/plans/2026-12-07-technical-design.md): stack (Next.js, FastAPI + LangGraph, Postgres), graph, human-in-the-loop, API, deployment

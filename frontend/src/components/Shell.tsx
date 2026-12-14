@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BudgetBanner } from "./BudgetBanner";
 import { NavLinks } from "./NavLinks";
 import { Wordmark } from "./Wordmark";
 
@@ -36,7 +37,10 @@ export function Shell({ children }: { children: ReactNode }) {
           Internal tool · a Chromeye X experiment
         </p>
       </nav>
-      <main className="min-w-0 flex-1 p-8 md:p-12">{children}</main>
+      <main className="min-w-0 flex-1 p-8 md:p-12">
+        <BudgetBanner />
+        {children}
+      </main>
     </div>
   );
 }

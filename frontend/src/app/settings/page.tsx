@@ -1,3 +1,4 @@
+import { BudgetRow } from "@/components/settings/BudgetRow";
 import { SettingsForm } from "@/components/settings/SettingsForm";
 import { UsageReport } from "@/components/settings/UsageReport";
 
@@ -12,6 +13,7 @@ export default function SettingsPage() {
         </p>
       </div>
       <SettingsForm />
+      <BudgetRow />
       <UsageReport />
     </div>
   );

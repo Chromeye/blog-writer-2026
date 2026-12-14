@@ -292,3 +292,58 @@ async def test_revert_is_in_the_openapi_schema(make_client):
     async with make_client() as (c, _deps):
         paths = (await c.get("/openapi.json")).json()["paths"]
         assert "post" in paths["/api/articles/{article_id}/revert"]
+
+
+# --- monthly spend cap ------------------------------------------------------------
+
+CAP_MESSAGE = (
+    "Monthly budget reached ($60.00 of $50.00). "
+    "Articles using only local models still work."
+)
+
+
+async def overspend(deps, amount=60.0):
+    from blog_agent.llm.registry import ModelChoice
+
+    a = await deps.repo.create_article(
+        "spend", "streameye", "", ModelChoice("think-a", "fast-a")
+    )
+    await deps.repo.add_llm_call(a.id, "writer", "think-a", 1, 1, amount)
+    await deps.repo.delete_article(a.id)  # spend stays; the list is empty again
+
+
+async def test_create_refused_at_cap(make_client):
+    async with make_client(script(), spend_cap=50.0) as (c, deps):
+        await overspend(deps)
+        r = await create(c)
+        assert r.status_code == 409
+        assert r.json()["detail"] == CAP_MESSAGE
+        assert (await c.get("/api/articles")).json()["items"] == []
+
+
+async def test_create_allowed_at_cap_with_local_models(make_client):
+    from tests.fakes import ep
+
+    local = {"local": True, "price_in_per_mtok": None, "price_out_per_mtok": None}
+    models = {
+        "think-a": ep("think-a", use_for=["thinking"], **local),
+        "fast-a": ep("fast-a", use_for=["fast"], **local),
+    }
+    async with make_client(script(), models=models, spend_cap=50.0) as (c, deps):
+        await overspend(deps)
+        r = await create(c)
+        assert r.status_code == 201
+        await settle(deps, r.json()["id"])
+
+
+async def test_reply_409_at_cap(make_client):
+    async with make_client(script(), spend_cap=50.0) as (c, deps):
+        aid = await at_plan(c, deps)
+        await overspend(deps)
+        r = await c.post(f"/api/articles/{aid}/reply", json={"option": "approve"})
+        assert r.status_code == 409 and r.json()["detail"] == CAP_MESSAGE
+        a = (await detail(c, aid))["article"]
+        assert (a["status"], a["pending_interrupt"]["kind"]) == (
+            "needs_input",
+            "plan_approval",
+        )

@@ -1,4 +1,4 @@
-"""Models, companies, usage and health."""
+"""Models, companies, usage, budget and health."""
 
 import re
 from datetime import UTC, datetime
@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from blog_agent.api.deps import Deps
+from blog_agent.runs.budget import BudgetState, read_budget
 
 router = APIRouter()
 
@@ -32,6 +33,13 @@ class UsageReport(BaseModel):
     month: str
     total_cost_usd: float
     models: list[UsageModelRow]
+
+
+class BudgetReport(BaseModel):
+    month: str
+    spent_usd: float
+    cap_usd: float | None
+    state: BudgetState
 
 
 class Health(BaseModel):
@@ -82,6 +90,15 @@ async def usage(deps: Deps, month: str | None = None) -> dict:
             for r in rows
         ],
     }
+
+
+@router.get("/budget", response_model=BudgetReport)
+async def budget(deps: Deps) -> BudgetReport:
+    """This month's paid-model spend against MONTHLY_SPEND_CAP_USD (UTC month)."""
+    b = await read_budget(deps.repo, deps.manager.spend_cap)
+    return BudgetReport(
+        month=b.month, spent_usd=b.spent_usd, cap_usd=b.cap_usd, state=b.state
+    )
 
 
 @router.get("/health", response_model=Health, responses={503: {"model": Health}})

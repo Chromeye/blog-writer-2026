@@ -74,3 +74,42 @@ def test_max_concurrent_runs_must_be_positive(monkeypatch, tmp_path):
         monkeypatch.setenv(k, v)
     with pytest.raises(ValidationError, match="max_concurrent_runs"):
         load_settings()
+
+
+def _base_env(monkeypatch, tmp_path):
+    for k, v in {
+        "DATABASE_URL": "postgresql://u:p@localhost:5433/blog",
+        "MODELS_FILE": str(tmp_path / "models.json"),
+        "TAVILY_API_KEY": "t",
+        "CRAWL_FARM_URL": "https://relay.example/fetch-html",
+        "CRAWL_FARM_KEY": "k",
+        "TONE_SAMPLES_DIR": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(k, v)
+
+
+def test_spend_cap_defaults_to_none(monkeypatch, tmp_path):
+    _base_env(monkeypatch, tmp_path)
+    monkeypatch.delenv("MONTHLY_SPEND_CAP_USD", raising=False)
+    assert EnvSettings(_env_file=None).monthly_spend_cap_usd is None
+
+
+def test_spend_cap_empty_means_none(monkeypatch, tmp_path):
+    _base_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("MONTHLY_SPEND_CAP_USD", "")
+    assert EnvSettings(_env_file=None).monthly_spend_cap_usd is None
+
+
+@pytest.mark.parametrize(("raw", "value"), [("50", 50.0), ("0", 0.0), ("12.5", 12.5)])
+def test_spend_cap_reads_a_number(monkeypatch, tmp_path, raw, value):
+    _base_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("MONTHLY_SPEND_CAP_USD", raw)
+    assert EnvSettings(_env_file=None).monthly_spend_cap_usd == value
+
+
+@pytest.mark.parametrize("raw", ["-1", "lots"])
+def test_spend_cap_rejects_negative_and_text(monkeypatch, tmp_path, raw):
+    _base_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("MONTHLY_SPEND_CAP_USD", raw)
+    with pytest.raises(ValidationError, match="monthly_spend_cap_usd"):
+        EnvSettings(_env_file=None)

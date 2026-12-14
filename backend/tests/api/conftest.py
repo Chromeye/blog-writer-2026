@@ -16,18 +16,21 @@ def tone_dir(tmp_path):
 
 @pytest_asyncio.fixture
 async def make_deps(make_manager, tone_dir):
-    """Factory: `make_deps(llm_script=None, models=None)` -> AppDeps on the test pool."""
+    """Factory: `make_deps(llm_script=None, models=None, spend_cap=None)` -> AppDeps
+    on the test pool."""
     from blog_agent.api.deps import AppDeps
     from blog_agent.tone import ToneLibrary
     from tests.fakes import ep
 
-    def make(llm_script=None, models=None):
+    def make(llm_script=None, models=None, spend_cap=None):
         if models is None:
             models = {
                 "think-a": ep("think-a", use_for=["thinking"]),
                 "fast-a": ep("fast-a", use_for=["fast"]),
             }
-        manager, repo, bus = make_manager(llm_script, models=models)
+        manager, repo, bus = make_manager(
+            llm_script, models=models, spend_cap=spend_cap
+        )
         return AppDeps(
             models=models,
             tone=ToneLibrary(tone_dir),

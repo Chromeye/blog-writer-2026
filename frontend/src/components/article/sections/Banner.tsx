@@ -5,10 +5,23 @@ const TONES = {
   warning: "border-warning-border bg-warning-tint text-warning-text",
   success: "border-success-border bg-success-tint text-success-text",
   neutral: "border-border bg-subtle text-body2",
+  alert: "border-action-tint-border bg-action-tint text-action-tint-text",
 } as const;
 
-export function Banner({ tone, children }: { tone: keyof typeof TONES; children: ReactNode }) {
-  return <div className={`rounded-panel border p-4 text-[15px] ${TONES[tone]}`}>{children}</div>;
+export function Banner({
+  tone,
+  role,
+  children,
+}: {
+  tone: keyof typeof TONES;
+  role?: "status";
+  children: ReactNode;
+}) {
+  return (
+    <div role={role} className={`rounded-panel border p-4 text-[15px] ${TONES[tone]}`}>
+      {children}
+    </div>
+  );
 }
 
 export function Collapsed({ title, children }: { title: string; children: ReactNode }) {

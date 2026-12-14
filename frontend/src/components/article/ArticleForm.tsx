@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { Article } from "@/api/types";
 import { ApiError } from "@/api/client";
-import { useCompanies, useCreateArticle } from "@/api/queries";
+import { useCompanies, useCreateArticle, useSettings } from "@/api/queries";
 import { Button } from "@/components/Button";
+import { useBudgetBlocked } from "@/hooks/useBudgetBlocked";
 import { useStoredAuthor } from "@/hooks/useStoredAuthor";
+import { BLOCKED_NOTE } from "@/lib/budget";
 import { setAuthor } from "@/lib/author";
 import { companyLabel } from "@/lib/format";
 
@@ -51,7 +53,10 @@ function NewForm() {
 
   const options = companies.data ?? [];
   const company = chosen || options[0] || "";
-  const canSubmit = topic.trim() !== "" && company !== "" && !create.isPending && !create.isSuccess;
+  const settings = useSettings().data;
+  const blocked = useBudgetBlocked(settings ? [settings.thinking_model, settings.fast_model] : []);
+  const canSubmit =
+    topic.trim() !== "" && company !== "" && !create.isPending && !create.isSuccess && !blocked;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -113,6 +118,7 @@ function NewForm() {
       <Button type="submit" variant="primary" disabled={!canSubmit}>
         Start article
       </Button>
+      {blocked && <p className="text-sm text-action-tint-text">{BLOCKED_NOTE}</p>}
       {messages.length > 0 && (
         <div role="alert" className="flex flex-col gap-1 text-sm text-action-tint-text">
           {messages.map((m, i) => (

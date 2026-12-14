@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 let pathname = "/settings";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
+vi.mock("./BudgetBanner", () => ({ BudgetBanner: () => null }));
 
 import { Shell } from "./Shell";
 

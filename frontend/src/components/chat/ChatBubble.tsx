@@ -68,12 +68,12 @@ export function WorkingBubble({ text }: { text: string }) {
 export function OptionButtons({
   options,
   armedId,
-  disabled,
+  isDisabled,
   onPick,
 }: {
   options: Option[];
   armedId: string | null;
-  disabled: boolean;
+  isDisabled: (id: string) => boolean;
   onPick: (o: Option) => void;
 }) {
   const single = options.length === 1;
@@ -92,7 +92,7 @@ export function OptionButtons({
           <button
             key={o.id}
             type="button"
-            disabled={disabled}
+            disabled={isDisabled(o.id)}
             aria-pressed={o.needs_text ? armed : undefined}
             onClick={() => onPick(o)}
             className={`min-h-10 rounded-control px-3.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link disabled:cursor-not-allowed disabled:opacity-50 ${tone}`}
