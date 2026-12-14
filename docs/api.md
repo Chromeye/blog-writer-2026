@@ -4,7 +4,7 @@ FastAPI app that runs the article graph in-process. Source: `backend/src/blog_ag
 
 ## Run it in dev
 
-Needs Postgres up (`docker compose -f deploy/docker-compose.yml up -d db`) and a filled `.env` (see `.env.example`).
+Needs Postgres up (`deploy/compose.sh up -d db`) and a filled `.env` (see `.env.example`).
 
 ```sh
 cd backend && uv run uvicorn blog_agent.api.app:app --reload --port 8000 --workers 1 --timeout-graceful-shutdown 3
@@ -23,7 +23,7 @@ The Next.js client in `frontend/` is generated from this schema. After any API c
 
 ## Security
 
-Phase 1 has **no authentication**: LAN only. In the office setup the api container is not published on the host network; only the reverse proxy reaches it, routing `/api/*` to it. Do not expose port 8000 beyond localhost.
+Phase 1 has **no authentication**. In the Docker setup the api container publishes no port; only the reverse proxy reaches it, routing `/api/*` to it and answering only allowed client addresses (`docs/deploy.md`). `MONTHLY_SPEND_CAP_USD` limits what any caller can spend. Do not expose port 8000 beyond localhost.
 
 ## Endpoints
 

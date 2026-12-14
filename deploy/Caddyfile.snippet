@@ -1,0 +1,33 @@
+# Blog Agent site block for a Caddy reverse proxy (Caddy 2.7 or later).
+#
+# The proxy must be on the external `proxy` Docker network, where the Blog Agent's
+# api and web containers answer as blog-agent-api:8000 and blog-agent-web:3000.
+#
+# Two values, read from the proxy's environment when Caddy starts:
+#   BLOG_SITE_ADDRESS  the site, e.g. http://blog.example.internal (or :8088 for the local check)
+#   BLOG_ALLOWED_IPS   client ranges allowed in, space-separated CIDRs or `private_ranges`;
+#                      everyone else gets 403. Use the narrowest range that works.
+# Import this file from your Caddyfile, or paste the block and put your values in place
+# of the placeholders. Keep real addresses and ranges out of this repository.
+#
+# Check once from outside the allowed range that you get 403: if a router or Docker
+# rewrites client addresses, Caddy sees a private address and the rule lets everyone in.
+
+{$BLOG_SITE_ADDRESS} {
+	@outside not remote_ip {$BLOG_ALLOWED_IPS}
+	# A handle block, not a bare `respond`: Caddy runs `respond` after `handle`,
+	# so a bare one would never be reached.
+	handle @outside {
+		respond 403
+	}
+
+	handle /api/* {
+		reverse_proxy blog-agent-api:8000 {
+			# Server-sent events (live progress): pass each event on at once.
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy blog-agent-web:3000
+	}
+}

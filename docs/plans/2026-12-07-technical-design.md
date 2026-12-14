@@ -11,7 +11,7 @@ Turn the LangGraph notebook prototype into an internal web app that the owner an
 - Same graph shape, prompts, loops and limits as the notebook. This is a refactor, not a rewrite.
 - Every human touchpoint from CLAUDE.md "Phase 1 decisions" goes through `interrupt()` and the chat panel.
 - Live stage/progress in the UI. A closed browser tab never stops a run.
-- One `docker compose up -d` on the office Docker host, behind the existing Caddy.
+- One `docker compose up -d` on a Docker host, behind a reverse proxy.
 - Nothing office-specific in the repo (IPs, hostnames, keys, tone samples), so it could be open-sourced later.
 
 ### Non-goals (Phase 1)
@@ -38,7 +38,7 @@ Within A, Vite SPA served by FastAPI was recommended for fewer moving parts; the
 ## 3. Architecture
 
 ```
-browser ── http://blog.internal ──► Caddy (existing, office Docker host, network "proxy")
+browser ── http://<site name> ────► reverse proxy (on the Docker host, network "proxy")
                                      ├── /api/*  ──► api  (FastAPI + LangGraph, 1 process)
                                      └── /*      ──► web  (Next.js standalone)
 api ──► db (Postgres: checkpoints + app tables)          [stack-private network]
@@ -296,7 +296,7 @@ Development and acceptance happen on the owner's Mac with OrbStack as the Docker
 - **Full-stack check before migrating:** `docker compose --profile local up` builds and runs `db`, `api`, `web` plus a small `caddy` service (profile `local` only) using the same `Caddyfile.snippet` as the office, so proxy and SSE behaviour is tested before it reaches the office host. Reached via OrbStack's `*.orb.local` names or `localhost:8088`.
 - The Mac reaches the local model server through `LOCAL_LLM_URL` in `.env`; only that value differs between locations.
 
-## 12. Deployment (office Docker host) — after local acceptance
+## 12. Deployment (Docker host) — after local acceptance
 
 `deploy/docker-compose.yml`, project name `blog-agent`:
 
@@ -306,19 +306,9 @@ Development and acceptance happen on the owner's Mac with OrbStack as the Docker
 - All: `restart: unless-stopped`, json-file logs capped (10m × 3).
 - `proxy` is `external: true` on the office host. Locally, a compose override (`docker-compose.local.yml`) or a one-time `docker network create proxy` in OrbStack covers it, so the same file works in both places.
 
-**Caddy** (existing container on the host, part of another compose stack), one-time manual steps on the host, not done by this repo:
-1. `docker network create proxy`; add `proxy` to the Caddy service's networks; recreate Caddy.
-2. Add the block from `deploy/Caddyfile.snippet`:
-   ```
-   http://blog.internal {
-     handle /api/* { reverse_proxy blog-agent-api:8000 }
-     handle        { reverse_proxy blog-agent-web:3000 }
-   }
-   ```
-   While testing without DNS, the same block on a spare port (`:8088`), which also needs that port published on the Caddy container. Plain HTTP on the LAN (no ACME for internal names).
-3. Later, optionally move Caddy to its own stack on `proxy`, keeping its `caddy_data` volume so existing certificates survive.
+**Reverse proxy** (one-time manual steps on the host, not done by this repo): put the proxy on the `proxy` network and add the site block from `deploy/Caddyfile.snippet` (routes `/api/*` → `blog-agent-api:8000`, the rest → `blog-agent-web:3000`, and answers only allowed client addresses). Step by step: `docs/deploy.md`. *(Updated 2026-12-14, Plan 4b: the repo stays generic; a specific install's proxy setup and names are kept out of it.)*
 
-**DNS name**: `blog.internal` recommended over `blog.writer` (`.internal` is reserved for private use, `.writer` is not).
+**DNS name**: a name under `.internal` (reserved for private use) suits a LAN-only site.
 
 **`.env.example`** (blank values, source noted per line): `POSTGRES_PASSWORD`, `DATABASE_URL`, `LOCAL_LLM_URL`, `LOCAL_LLM_KEY`, `MODELS_FILE`, cloud keys only if used (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, AWS credentials for Bedrock), `TAVILY_API_KEY`, `CRAWL_FARM_URL`, `CRAWL_FARM_KEY`, `TONE_SAMPLES_DIR`, `MAX_CONCURRENT_RUNS`, `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `APP_ENV`.
 
