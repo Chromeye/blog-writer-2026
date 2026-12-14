@@ -21,9 +21,9 @@ If the `proxy` network is missing, create it (`docker network create proxy`) and
 First install (`/opt/blog-writer-2026` doesn't exist):
 
 ```sh
-sudo mkdir -p /opt/blog-writer-2026 /opt/blog-writer-2026-backups
-sudo chown "$USER": /opt/blog-writer-2026 /opt/blog-writer-2026-backups
-chmod 700 /opt/blog-writer-2026-backups
+sudo mkdir -p /opt/blog-writer-2026 /var/backups/blog-writer-2026
+sudo chown "$USER": /opt/blog-writer-2026 /var/backups/blog-writer-2026
+chmod 700 /var/backups/blog-writer-2026
 git clone https://github.com/Chromeye/blog-writer-2026.git /opt/blog-writer-2026
 ```
 
@@ -80,9 +80,9 @@ If that fails, tell the owner the server can't reach `LOCAL_LLM_URL`. Don't chan
 ## 7. Weekly backup
 
 ```sh
-deploy/backup.sh               # writes a db dump + config archive to /opt/blog-writer-2026-backups
+deploy/backup.sh               # writes a db dump + config archive to /var/backups/blog-writer-2026
 ( crontab -l 2>/dev/null | grep -v 'deploy/backup.sh'; \
-  echo '0 3 * * 0 /opt/blog-writer-2026/deploy/backup.sh >> /opt/blog-writer-2026-backups/backup.log 2>&1' ) | crontab -
+  echo '0 3 * * 0 /opt/blog-writer-2026/deploy/backup.sh >> /var/backups/blog-writer-2026/backup.log 2>&1' ) | crontab -
 ```
 
 ## 8. Clean up
