@@ -69,13 +69,15 @@ curl -sS $API/articles/$ID | jq '.article.pending_interrupt | {kind, message, op
 
 # an option
 curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"option": "approve"}'
-# free text (plan feedback, or feedback on a finished article)
+# free text (plan feedback, or feedback on a finished article: one rewrite, no agent review)
 curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"text": "Shorter introduction."}'
+# a finished article: run the agent's review loop (validator ↔ rewrite)
+curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"option": "agent_review"}'
 # an option that needs text
 curl -sS -X POST $API/articles/$ID/reply -H 'Content-Type: application/json' -d '{"option": "change_topic", "text": "New topic"}'
 ```
 
-Option ids: `approve`, `change_topic` (needs text), `retry`, `retry_no_thinking`, `lower_cutoff`, `write_anyway`, `one_more_round`, `override` (needs text), `finish`, `cancel`. Each question offers only some of them; one the question does not offer is a 422. Use `-sS` in `curl` examples: plain `-s` hides errors.
+Option ids: `approve`, `change_topic` (needs text), `retry`, `retry_no_thinking`, `lower_cutoff`, `write_anyway`, `one_more_round`, `override` (needs text), `finish`, `agent_review`, `cancel`. Each question offers only some of them; one the question does not offer is a 422. Use `-sS` in `curl` examples: plain `-s` hides errors.
 
 ## Event stream
 

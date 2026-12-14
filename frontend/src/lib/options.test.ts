@@ -22,9 +22,9 @@ describe("visibleOptions", () => {
       expect(ids.includes("retry_no_thinking")).toBe(keeps);
     },
   );
-  it("finished has none", () => {
+  it("finished shows the agent review, never cancel", () => {
+    expect(visibleOptions(q("finished", [opt("agent_review")])).map((o) => o.id)).toEqual(["agent_review"]);
     expect(visibleOptions(q("finished", [opt("cancel")]))).toEqual([]);
-    expect(visibleOptions(q("finished", [opt("approve")]))).toEqual([]);
   });
 });
 
