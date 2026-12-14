@@ -81,7 +81,10 @@ def chat_notes(history: list[ChatTurn], topic: str) -> str:
     notes = [t["text"] for t in history if t.get("typed") and t.get("topic") == topic]
     if not notes:
         return ""
-    return "Notes from the editor in chat:\n" + "\n".join(f"- {n}" for n in notes)
+    return (
+        "Notes from the editor in chat, oldest first. Where notes contradict each other, "
+        "follow the latest:\n" + "\n".join(f"- {n}" for n in notes)
+    )
 
 
 def format_tone_samples(samples: list[ToneSample]) -> str:
@@ -303,6 +306,7 @@ Feedback as follows:
 
 The editor's requests take precedence. If reviewer feedback contradicts the editor's feedback or the editor's notes in chat,
 follow the editor and ignore that part of the reviewer feedback.
+The editor feedback is the editor's latest request: where it contradicts an older note in chat, follow the editor feedback.
 
 Article to apply feedback to:
 <article>
