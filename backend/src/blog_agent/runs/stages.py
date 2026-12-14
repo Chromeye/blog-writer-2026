@@ -55,6 +55,7 @@ EVENT_STAGE: dict[str, int] = {
     "sources_found": 1,
     "research_round": 1,
     "validator_cycle": 4,
+    "applying_feedback": 4,
 }
 
 
@@ -108,4 +109,6 @@ def progress_text(event: dict) -> str | None:
             )
         case "validator_cycle":
             return f"Reviewer pass {event['cycle']} of up to {event['of']}."
+        case "applying_feedback":
+            return "Applying your feedback."
     return f"{event}"

@@ -4,6 +4,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from blog_agent.graph.build import build_graph
 from blog_agent.graph.hitl import NO_RELEVANT_OPTIONS, PLAN_OPTIONS, question
 from blog_agent.runs.stages import (
+    EVENT_STAGE,
     STAGES,
     merged_values,
     progress_text,
@@ -77,6 +78,8 @@ def test_progress_text_lines():
         progress_text({"kind": "validator_cycle", "cycle": 1, "of": 3})
         == "Reviewer pass 1 of up to 3."
     )
+    assert progress_text({"kind": "applying_feedback"}) == "Applying your feedback."
+    assert EVENT_STAGE["applying_feedback"] == 4
 
 
 async def test_merged_values_reads_paused_subgraph():

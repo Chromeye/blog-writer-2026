@@ -10,8 +10,10 @@ from langgraph.types import Command
 from blog_agent.graph.build import build_graph
 from blog_agent.graph.context import RunParams
 from blog_agent.graph.hitl import (
+    AGENT_REVIEW,
     CHANGE_TOPIC,
     FEEDBACK,
+    FINISHED_OPTIONS,
     MAX_CYCLES_OPTIONS,
     ONE_MORE_ROUND,
     RETRY,
@@ -23,6 +25,7 @@ from blog_agent.graph.hitl import (
 )
 from blog_agent.graph.nodes.main import appraiser, finished, main_gate_handlers
 from blog_agent.graph.prompts import DocAnalysis, RoutedReply
+from blog_agent.llm.types import EmptyLLMOutput
 from blog_agent.persistence import open_checkpointer
 from tests.fakes import (
     WRITE_VERDICT,
@@ -85,7 +88,7 @@ async def test_happy_path_pauses_for_plan_then_finishes():
     assert out["final_article"] == "ARTICLE"
     value = out["__interrupt__"][0].value
     assert value["stage"] == 6
-    assert value["options"] == []
+    assert value["options"] == FINISHED_OPTIONS
     assert value["details"] == {
         "reached_max_feedbacks": False,
         "last_validator_feedback": "",
@@ -93,57 +96,108 @@ async def test_happy_path_pauses_for_plan_then_finishes():
     assert [c[0] for c in ctx.llm.calls].count("validator") == 1
 
 
-async def test_human_feedback_pass_resets_cycles():
+async def test_human_feedback_pass_rewrites_once():
     llm_script = script(
-        writer=[ok("ARTICLE")] + [ok(f"ARTICLE {i}") for i in range(2, 6)],
-        validator=[ok("fb1"), ok("fb2"), ok("fb3"), ok("_PASS_"), ok("_PASS_")],
+        writer=[ok("ARTICLE"), ok("ARTICLE 2"), ok("ARTICLE 3"), ok("ARTICLE 4")],
+        validator=[ok("fb1"), ok("fb2")],
     )
     ctx = ctx_for(llm_script, params=RunParams(max_feedback_cycles=1))
     g, c = build_graph(InMemorySaver()), cfg()
     await g.ainvoke(INPUT, c, context=ctx)
     out = await resume(g, c, ctx, option="approve")
     # First pass: fb1 → rewrite → fb2 at the limit → completed with the last feedback.
+    stopped = {"reached_max_feedbacks": True, "last_validator_feedback": "fb2"}
     assert kind(out) == "finished"
-    assert out["__interrupt__"][0].value["details"] == {
-        "reached_max_feedbacks": True,
-        "last_validator_feedback": "fb2",
-    }
-    assert out["feedback_cycles"] == 1
+    assert out["__interrupt__"][0].value["details"] == stopped
     assert out["final_article"] == "ARTICLE 2"
-    first_article = out["final_article"]
 
     out = await resume(g, c, ctx, text="make it shorter")
     assert kind(out) == "finished"
     writer_calls = calls(ctx, "writer")
+    assert len(writer_calls) == 3
     assert "make it shorter" in prompt_text(writer_calls[2])
-    # With the counter reset the pass gets a full feedback round: fb3 → rewrite → pass.
-    assert first_article in prompt_text(writer_calls[2])
-    assert len(calls(ctx, "validator")) == 4
-    assert out["final_article"] == "ARTICLE 4"
-    assert out["feedback_cycles"] == 1
-    assert out["reached_max_feedbacks"] is False
+    assert "ARTICLE 2" in prompt_text(writer_calls[2])
+    # One rewrite, no agent review: the agent's last feedback is still unapplied.
+    assert len(calls(ctx, "validator")) == 2
+    assert out["final_article"] == "ARTICLE 3"
+    assert out["edit_only"] is False
     assert out["human_feedback"] == ""
-    assert out["__interrupt__"][0].value["details"] == {
-        "reached_max_feedbacks": False,
-        "last_validator_feedback": "",
-    }
+    assert out["kept_validator_feedback"] == "fb2"
+    value = out["__interrupt__"][0].value
+    assert value["details"] == stopped
+    assert value["options"] == FINISHED_OPTIONS
 
-    # A second human pass resets the counter again and edits the latest article.
+    # A second pass edits the latest article, again without the agent.
     out = await resume(g, c, ctx, text="add a quote")
     assert kind(out) == "finished"
-    writer_calls = calls(ctx, "writer")
-    assert len(writer_calls) == 5
-    assert "add a quote" in prompt_text(writer_calls[4])
-    assert "ARTICLE 4" in prompt_text(writer_calls[4])
-    assert len(calls(ctx, "validator")) == 5
-    assert out["final_article"] == "ARTICLE 5"
-    assert out["feedback_cycles"] == 0
-    assert out["human_feedback"] == ""
+    assert "ARTICLE 3" in prompt_text(calls(ctx, "writer")[3])
+    assert len(calls(ctx, "validator")) == 2
+    assert out["final_article"] == "ARTICLE 4"
     assert [(t["text"], t["in_reply_to"]) for t in out["chat_history"]] == [
         ("Approve plan", "plan_approval"),
         ("make it shorter", "finished"),
         ("add a quote", "finished"),
     ]
+
+
+async def test_agent_review_runs_full_loop():
+    llm_script = script(
+        writer=[ok("ARTICLE"), ok("ARTICLE 2"), ok("ARTICLE 3"), ok("ARTICLE 4")],
+        validator=[ok("fb1"), ok("fb2"), ok("fb3"), ok("_PASS_")],
+    )
+    ctx = ctx_for(llm_script, params=RunParams(max_feedback_cycles=1))
+    g, c = build_graph(InMemorySaver()), cfg()
+    await g.ainvoke(INPUT, c, context=ctx)
+    out = await resume(g, c, ctx, option="approve")
+    assert out["feedback_cycles"] == 1
+    out = await resume(g, c, ctx, text="no jargon")
+    assert len(calls(ctx, "validator")) == 2
+
+    out = await resume(g, c, ctx, option="agent_review")
+    assert kind(out) == "finished"
+    # The counter was reset: fb3 → rewrite → pass.
+    assert len(calls(ctx, "validator")) == 4
+    assert out["final_article"] == "ARTICLE 4"
+    assert out["__interrupt__"][0].value["details"] == {
+        "reached_max_feedbacks": False,
+        "last_validator_feedback": "",
+    }
+    # The writer sees the editor's notes and the precedence rule; the reviewer doesn't.
+    rewrite = prompt_text(calls(ctx, "writer")[-1])
+    assert "fb3" in rewrite and "- no jargon" in rewrite
+    assert "The editor's requests take precedence" in rewrite
+    for call in calls(ctx, "validator"):
+        assert "no jargon" not in prompt_text(call)
+    history = [(t["text"], t["typed"]) for t in out["chat_history"]]
+    assert history[-1] == ("Review with the agent", False)
+
+
+async def test_override_still_validates():
+    llm_script = script(
+        writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+        validator=[EmptyLLMOutput("validator"), ok("_PASS_")],
+    )
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(llm_script)
+    await g.ainvoke(INPUT, c, context=ctx)
+    out = await resume(g, c, ctx, option="approve")
+    assert kind(out) == "validator_empty"
+    out = await resume(g, c, ctx, option="override", text="cut the intro")
+    assert kind(out) == "finished"
+    assert len(calls(ctx, "validator")) == 2
+    assert out["final_article"] == "ARTICLE 2"
+
+
+async def test_edit_only_retry_ends_after_rewrite():
+    llm_script = script(writer=[ok("ARTICLE"), EmptyLLMOutput("writer"), ok("ARTICLE 2")])
+    g, c, ctx = build_graph(InMemorySaver()), cfg(), ctx_for(llm_script)
+    await g.ainvoke(INPUT, c, context=ctx)
+    await resume(g, c, ctx, option="approve")
+    out = await resume(g, c, ctx, text="shorter")
+    assert kind(out) == "empty_output"
+    out = await resume(g, c, ctx, option="retry")
+    assert kind(out) == "finished"
+    assert out["final_article"] == "ARTICLE 2"
+    assert len(calls(ctx, "validator")) == 1
 
 
 async def test_change_topic_restarts_research():
@@ -494,7 +548,7 @@ async def test_finished_asks_for_feedback():
         "finished",
         6,
         "The article is completed. Tell me what to change and I'll revise it.",
-        [],
+        FINISHED_OPTIONS,
         details={"reached_max_feedbacks": True, "last_validator_feedback": "fb"},
     )
     cmd = await finished({})
@@ -543,11 +597,14 @@ def test_finished_handler():
     h = main_gate_handlers()["finished"]
     cmd = h({}, HumanChoice(FEEDBACK, "shorter"), make_ctx())
     assert cmd.goto == "graph_validator"
+    assert cmd.update == {"human_feedback": "shorter", "edit_only": True}
+    cmd = h({}, HumanChoice(AGENT_REVIEW, None), make_ctx())
+    assert cmd.goto == "graph_validator"
     assert cmd.update == {
-        "human_feedback": "shorter",
         "feedback_cycles": 0,
         "reached_max_feedbacks": False,
         "last_validator_feedback": "",
+        "edit_only": False,
     }
     assert h({}, HumanChoice(RETRY, None), make_ctx()) is None
 
