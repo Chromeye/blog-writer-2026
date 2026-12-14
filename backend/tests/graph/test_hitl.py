@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 
 from blog_agent.graph.hitl import (
+    AGENT_REVIEW,
     ALL_WALLED_OPTIONS,
     APPROVE,
     CANCEL,
@@ -13,6 +14,7 @@ from blog_agent.graph.hitl import (
     EMPTY_OUTPUT_OPTIONS,
     FEEDBACK,
     FINISH,
+    FINISHED_OPTIONS,
     LOWER_CUTOFF,
     MAX_CYCLES_OPTIONS,
     NO_QUERIES_OPTIONS,
@@ -27,6 +29,7 @@ from blog_agent.graph.hitl import (
     WRITE_ANYWAY,
     HumanChoice,
     RunCancelled,
+    current_question,
     empty_output_handlers,
     make_gate,
     question,
@@ -173,6 +176,41 @@ async def test_resolve_text_without_options_is_feedback():
     got = await resolve_reply({"text": "shorter intro please"}, q, llm)
     assert got == HumanChoice(FEEDBACK, "shorter intro please")
     assert llm.calls == []
+
+
+async def test_finished_text_is_feedback_without_router():
+    llm = FakeLLM({})
+    q = question("finished", 6, "Done.", FINISHED_OPTIONS)
+    got = await resolve_reply({"text": "review it with the agent"}, q, llm)
+    assert got == HumanChoice(FEEDBACK, "review it with the agent")
+    assert llm.calls == []
+
+
+async def test_finished_agent_review_button():
+    llm = FakeLLM({})
+    q = question("finished", 6, "Done.", FINISHED_OPTIONS)
+    got = await resolve_reply({"option": "agent_review"}, q, llm)
+    assert got == HumanChoice(AGENT_REVIEW, None)
+    assert _ids(FINISHED_OPTIONS) == ["agent_review"]
+    assert _labels(FINISHED_OPTIONS) == ["Review with the agent"]
+
+
+async def test_old_finished_question_accepts_agent_review():
+    # Articles finished before 2026-12-14 hold a finished question with no options.
+    llm = FakeLLM({})
+    q = question("finished", 6, "Done.", [])
+    got = await resolve_reply({"option": "agent_review"}, q, llm)
+    assert got == HumanChoice(AGENT_REVIEW, None)
+
+
+def test_current_question_gives_old_finished_the_review_option():
+    old = question("finished", 6, "Done.", [], details={"reached_max_feedbacks": True})
+    new = current_question(old)
+    assert new["options"] == FINISHED_OPTIONS
+    assert new["details"] == {"reached_max_feedbacks": True}
+    assert old["options"] == []  # not changed in place
+    other = question("plan_approval", 2, "Plan.", PLAN_OPTIONS)
+    assert current_question(other) == other
 
 
 async def test_resolve_text_routed_by_model():

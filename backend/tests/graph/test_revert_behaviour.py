@@ -55,6 +55,17 @@ async def feedback_pass(graph, ctx, thread_id, text):
     return None
 
 
+async def review_pass(graph, ctx, thread_id):
+    """Press "Review with the agent"; return the exception the pass raised, or None."""
+    try:
+        await graph.ainvoke(
+            Command(resume={"option": "agent_review"}), cfg_for(thread_id), context=ctx
+        )
+    except Exception as exc:  # noqa: BLE001 - the scripted failure
+        return exc
+    return None
+
+
 async def revert(graph, ctx, thread_id):
     cfg = await finished_checkpoint(graph, thread_id)
     assert cfg is not None
@@ -172,12 +183,12 @@ async def test_revert_twice_in_a_row_is_harmless(graph):
 
 async def test_revert_after_a_pass_stopped_at_the_validator_question(graph):
     _, ctx = make(
-        writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+        writer=[ok("ARTICLE")],
         validator=[PASS, LLMOutputError("validator")],
     )
     tid = uuid.uuid4()
     await start_to_finished(graph, ctx, tid)
-    await feedback_pass(graph, ctx, tid, "OLD FEEDBACK")
+    await review_pass(graph, ctx, tid)
     assert (await pending(graph, tid))[0] == "validator_empty"
 
     await revert(graph, ctx, tid)
@@ -191,7 +202,7 @@ async def test_revert_after_a_pass_stopped_at_the_validator_question(graph):
 async def test_revert_restores_the_kept_validator_feedback(graph):
     """The finished version's feedback comes back, not the abandoned pass's."""
     _, ctx = make(
-        writer=[ok("ARTICLE"), ok("ARTICLE 2"), ok("ARTICLE 3"), RuntimeError("boom")],
+        writer=[ok("ARTICLE"), ok("ARTICLE 2"), RuntimeError("boom")],
         validator=[ok("- fix A"), PASS, ok("- fix B")],
     )
     tid = uuid.uuid4()
@@ -201,7 +212,7 @@ async def test_revert_restores_the_kept_validator_feedback(graph):
     assert values["kept_validator_feedback"] == "- fix A"
     assert values["last_validator_feedback"] == ""
 
-    assert isinstance(await feedback_pass(graph, ctx, tid, "NEW FEEDBACK"), Exception)
+    assert isinstance(await review_pass(graph, ctx, tid), Exception)
     snap = await graph.aget_state(cfg_for(tid), subgraphs=True)
     assert merged_values(snap)["kept_validator_feedback"] == "- fix B"
 

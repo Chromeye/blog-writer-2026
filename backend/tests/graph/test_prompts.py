@@ -125,6 +125,26 @@ def test_write_with_feedback_prompt():
     assert "[1]" in u and "## Sources" in u
 
 
+def test_write_with_feedback_prompt_editor_wins():
+    msgs = write_with_feedback_prompt("FB", "ART", "PLAN", "DOCS", "NOTES")
+    assert "The editor's requests take precedence" in msgs[1]["content"]
+
+
+def test_write_with_feedback_prompt_latest_editor_request_wins():
+    u = write_with_feedback_prompt("FB", "ART", "PLAN", "DOCS", "NOTES")[1]["content"]
+    assert (
+        "The editor feedback is the editor's latest request: where it contradicts an "
+        "older note in chat, follow the editor feedback." in u
+    )
+
+
+def test_validator_prompt_has_no_editor_notes():
+    # Owner decision 2026-12-14: the reviewer does not see the editor's messages.
+    text = "\n".join(m["content"] for m in validator_prompt("P", "A", "I"))
+    assert "editor's requests" not in text
+    assert "Notes from the editor" not in text
+
+
 def test_router_prompt():
     opts = [
         {"id": "change_topic", "label": "Change topic", "needs_text": True},
@@ -151,11 +171,13 @@ def test_chat_notes_keeps_typed_turns_for_the_current_topic():
     ]
     assert (
         chat_notes(h, "AI video")
-        == "Notes from the editor in chat:\n- shorter\n- add data"
+        == "Notes from the editor in chat, oldest first. Where notes contradict each other, "
+        "follow the latest:\n- shorter\n- add data"
     )
     assert chat_notes(h[1:3], "AI video") == ""
     assert chat_notes(h, "Old topic") == (
-        "Notes from the editor in chat:\n- focus on the old angle"
+        "Notes from the editor in chat, oldest first. Where notes contradict each other, "
+        "follow the latest:\n- focus on the old angle"
     )
 
 

@@ -142,6 +142,32 @@ describe("ChatPanel", () => {
     expect(await lastBody()).toEqual({ text: "Shorter intro", author: "Nick" });
   });
 
+  it("offers Review with the agent on a finished article", async () => {
+    const q = {
+      kind: "finished",
+      stage: 6,
+      message: "Done",
+      options: [{ id: "agent_review", label: "Review with the agent" }],
+      details: { reached_max_feedbacks: false, last_validator_feedback: "" },
+    };
+    const user = renderChat(
+      makeArticle({ status: "completed", pending_interrupt: q as never, completed_at: "2026-12-10T10:00:00Z" }),
+      [makeMessage({ id: 1, role: "agent", text: "Done" })],
+    );
+    await user.click(screen.getByRole("button", { name: "Review with the agent" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await lastBody()).toMatchObject({ option: "agent_review" });
+  });
+
+  it("hides Review with the agent while an edit pass runs", () => {
+    renderChat(
+      makeArticle({ status: "editing", pending_interrupt: null, completed_at: "2026-12-10T10:00:00Z" }),
+      [makeMessage({ id: 1, role: "agent", text: "Done" })],
+    );
+    expect(screen.queryByRole("button", { name: "Review with the agent" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Reply")).toBeDisabled();
+  });
+
   it("locks the box and shows the hint while researching", () => {
     renderChat(makeArticle({ status: "researching", progress_note: "Reading sources" }), [
       makeMessage({ id: 1, role: "user", author: "Nick", text: "go" }),

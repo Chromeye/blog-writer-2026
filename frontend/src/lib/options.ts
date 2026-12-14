@@ -2,7 +2,6 @@ import type { Article, ChatMessage, Option, Question } from "@/api/types";
 
 /** The option buttons the chat shows. Cancel is the action bar's job. */
 export function visibleOptions(q: Question): Option[] {
-  if (q.kind === "finished") return [];
   const hideNoThinking =
     q.kind === "empty_output" && (q.retry_node === "write" || q.retry_node === "write_with_feedback");
   return q.options.filter(

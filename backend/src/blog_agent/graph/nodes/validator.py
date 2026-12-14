@@ -145,6 +145,9 @@ async def write_with_feedback(state: dict, runtime: Runtime[RunContext]) -> Comm
     if reviewer:
         parts.append(f"Reviewer feedback:\n{reviewer}")
 
+    edit_only = bool(state.get("edit_only"))
+    if edit_only:
+        report("applying_feedback")
     thinking, update = _thinking(state)
     messages = write_with_feedback_prompt(
         "\n\n".join(parts),
@@ -165,15 +168,11 @@ async def write_with_feedback(state: dict, runtime: Runtime[RunContext]) -> Comm
             retry_node=WRITE_WITH_FEEDBACK,
         )
         return Command(goto=VALIDATOR_GATE, update={**update, "pending": pending})
-    return Command(
-        goto=VALIDATOR,
-        update={
-            **update,
-            "final_article": result.text,
-            "feedback": "",
-            "human_feedback": "",
-        },
-    )
+    done = {"final_article": result.text, "feedback": "", "human_feedback": ""}
+    if edit_only:
+        # A human pass on a finished article: one rewrite, no agent review.
+        return Command(goto=END, update={**update, **done, "edit_only": False})
+    return Command(goto=VALIDATOR, update={**update, **done})
 
 
 def validator_start(state: dict) -> str:

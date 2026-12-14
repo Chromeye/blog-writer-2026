@@ -1123,14 +1123,14 @@ async def test_feedback_after_revert_reaches_the_writer_alone(make_manager):
 async def test_revert_a_pass_stopped_at_the_validator_question(make_manager):
     m, repo, _ = make_manager(
         script(
-            writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+            writer=[ok("ARTICLE")],
             validator=[PASS, LLMOutputError("validator")],
         )
     )
     a = await completed_article(m, repo)
-    a = await edit_pass(m, repo, a.id, OLD)
+    a = await edit_pass(m, repo, a.id, {"option": "agent_review"})
     assert (a.status, a.pending_interrupt["kind"]) == ("needs_input", "validator_empty")
-    assert a.completed_at is not None and a.article_md == "ARTICLE 2"
+    assert a.completed_at is not None and a.article_md == "ARTICLE"
 
     a = await reverted(m, repo, a.id)
 

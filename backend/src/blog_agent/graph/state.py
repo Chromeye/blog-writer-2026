@@ -112,6 +112,7 @@ class ResearcherState(CommonState, total=False):
     # of an edit pass (unlike last_validator_feedback); only Change topic clears it.
     kept_validator_feedback: str
     human_feedback: str
+    edit_only: bool
     force_plan: bool
     force_write: bool
     plan_draft: int
@@ -134,6 +135,7 @@ class ValidatorState(CommonState, total=False):
     # of an edit pass (unlike last_validator_feedback); only Change topic clears it.
     kept_validator_feedback: str
     human_feedback: str
+    edit_only: bool
 
 
 def research_limit(state: CommonState | dict, params) -> int:

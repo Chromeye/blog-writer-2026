@@ -294,6 +294,7 @@ def change_topic(text: str | None, in_subgraph: bool) -> Command:
             "last_validator_feedback": "",
             "kept_validator_feedback": "",
             "human_feedback": "",
+            "edit_only": False,
         },
     )
 

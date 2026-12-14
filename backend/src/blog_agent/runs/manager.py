@@ -26,6 +26,7 @@ from blog_agent.graph.hitl import (
     WRITE_ANYWAY,
     HumanReply,
     RunCancelled,
+    current_question,
 )
 from blog_agent.llm.registry import ModelChoice, ModelEntry, RegistryError, call_cost
 from blog_agent.llm.types import LLMOutputError, Usage
@@ -632,7 +633,8 @@ class RunManager:
             await self._write(run, fields)
             await self._fail(run, error, snap)
             return
-        q = snap.interrupts[0].value
+        # A revert can land on a finished question saved before it had options.
+        q = current_question(snap.interrupts[0].value)
         fields.update(
             pending_interrupt=q, stage=stage_for_question(q), progress_note=""
         )

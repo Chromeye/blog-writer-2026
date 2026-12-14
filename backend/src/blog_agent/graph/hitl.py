@@ -27,6 +27,7 @@ ONE_MORE_ROUND = "one_more_round"
 OVERRIDE = "override"
 FINISH = "finish"
 FEEDBACK = "feedback"
+AGENT_REVIEW = "agent_review"
 
 
 class HumanReply(TypedDict, total=False):
@@ -105,6 +106,7 @@ VALIDATOR_EMPTY_OPTIONS: list[Option] = [
     _opt(OVERRIDE, "Override", needs_text=True),
     _opt(FINISH, "Finish the article as is"),
 ]
+FINISHED_OPTIONS: list[Option] = [_opt(AGENT_REVIEW, "Review with the agent")]
 
 
 def question(
@@ -128,6 +130,14 @@ def question(
     return q
 
 
+def current_question(q: PendingQuestion) -> PendingQuestion:
+    """The question with today's options: a `finished` question saved before
+    2026-12-14 has none, so it gets the "Review with the agent" option."""
+    if q["kind"] != "finished" or q["options"]:
+        return q
+    return {**q, "options": [Option(**o) for o in FINISHED_OPTIONS]}
+
+
 def _clean(text: str | None) -> str | None:
     return (text or "").strip() or None
 
@@ -136,6 +146,7 @@ async def resolve_reply(
     reply: HumanReply, q: PendingQuestion, llm: LLMCaller
 ) -> HumanChoice | None:
     """Turn a button press or free text into one of the offered options (or feedback)."""
+    q = current_question(q)
     ids = {o["id"] for o in q["options"]}
     text = _clean(reply.get("text"))
     option = reply.get("option")
@@ -143,6 +154,9 @@ async def resolve_reply(
         return HumanChoice(option, text)
     if text is None:
         return None
+    if q["kind"] == "finished":
+        # Typed text on a finished article is always feedback for one rewrite.
+        return HumanChoice(FEEDBACK, text)
     if not ids:
         return HumanChoice(FEEDBACK, text)
     try:

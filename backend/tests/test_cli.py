@@ -391,3 +391,17 @@ def test_main_unreachable_database_exits_1_without_the_url(
     captured = capsys.readouterr()
     assert captured.err == "Cannot reach the database: OperationalError\n"
     assert "db.example" not in captured.out + captured.err
+
+
+async def test_finished_offers_agent_review(tmp_path):
+    llm_script = script(
+        writer=[ok("ARTICLE"), ok("ARTICLE 2")],
+        validator=[ok("_PASS_"), ok("- fix it"), ok("_PASS_")],
+    )
+    ctx = ctx_for(llm_script)
+    g = build_graph(InMemorySaver())
+    code, out, _ = await run(g, ctx, "t1", INPUT, "1", "1", "", articles_dir=tmp_path)
+    assert code == 0
+    assert "  1. Review with the agent" in out
+    assert len(calls(ctx, "validator")) == 3
+    assert (tmp_path / "t1.md").read_text() == "ARTICLE 2"

@@ -190,6 +190,36 @@ async def test_write_with_feedback_empty_output_asks():
     assert cmd.update["thinking_off_once"] is False
 
 
+async def test_write_with_feedback_edit_only_ends_after_one_rewrite(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        "blog_agent.graph.nodes.validator.report",
+        lambda kind, **d: events.append((kind, d)),
+    )
+    llm = FakeLLM({"writer": [ok("NEW")]})
+    cmd = await write_with_feedback(
+        vstate(human_feedback="shorter", edit_only=True), rt(llm=llm)
+    )
+    assert cmd.goto == END
+    assert cmd.update == {
+        "final_article": "NEW",
+        "feedback": "",
+        "human_feedback": "",
+        "edit_only": False,
+        "thinking_off_once": False,
+    }
+    assert events == [("applying_feedback", {})]
+
+
+async def test_write_with_feedback_edit_only_failure_keeps_flag():
+    llm = FakeLLM({"writer": [EmptyLLMOutput("writer")]})
+    cmd = await write_with_feedback(
+        vstate(human_feedback="x", edit_only=True), rt(llm=llm)
+    )
+    assert cmd.goto == VALIDATOR_GATE
+    assert "edit_only" not in cmd.update
+
+
 async def test_write_with_feedback_without_feedback_raises():
     with pytest.raises(ValueError, match="There should be feedback"):
         await write_with_feedback(vstate(), rt())

@@ -10,8 +10,10 @@ from langgraph.types import Command
 
 from blog_agent.graph.context import RunContext
 from blog_agent.graph.hitl import (
+    AGENT_REVIEW,
     CHANGE_TOPIC,
     FEEDBACK,
+    FINISHED_OPTIONS,
     MAX_CYCLES_OPTIONS,
     ONE_MORE_ROUND,
     WRITE_ANYWAY,
@@ -75,7 +77,7 @@ async def finished(state: dict) -> Command:
         "finished",
         FINISHED_STAGE,
         FINISHED_MESSAGE,
-        [],
+        FINISHED_OPTIONS,
         details={
             "reached_max_feedbacks": state.get("reached_max_feedbacks", False),
             "last_validator_feedback": state.get("last_validator_feedback", ""),
@@ -106,14 +108,20 @@ def main_gate_handlers() -> dict[GateKind, Handler]:
         state: dict, choice: HumanChoice, ctx: RunContext
     ) -> Command | None:
         if choice.option == FEEDBACK:
-            # Each human pass gets the full number of validator rounds.
+            # One rewrite, then completed again; the agent's last feedback is kept as is.
+            return Command(
+                goto=GRAPH_VALIDATOR,
+                update={"human_feedback": choice.text, "edit_only": True},
+            )
+        if choice.option == AGENT_REVIEW:
+            # Each agent review gets the full number of validator rounds.
             return Command(
                 goto=GRAPH_VALIDATOR,
                 update={
-                    "human_feedback": choice.text,
                     "feedback_cycles": 0,
                     "reached_max_feedbacks": False,
                     "last_validator_feedback": "",
+                    "edit_only": False,
                 },
             )
         return None
