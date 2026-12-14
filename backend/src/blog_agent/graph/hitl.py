@@ -130,6 +130,14 @@ def question(
     return q
 
 
+def current_question(q: PendingQuestion) -> PendingQuestion:
+    """The question with today's options: a `finished` question saved before
+    2026-12-14 has none, so it gets the "Review with the agent" option."""
+    if q["kind"] != "finished" or q["options"]:
+        return q
+    return {**q, "options": [Option(**o) for o in FINISHED_OPTIONS]}
+
+
 def _clean(text: str | None) -> str | None:
     return (text or "").strip() or None
 
@@ -138,6 +146,7 @@ async def resolve_reply(
     reply: HumanReply, q: PendingQuestion, llm: LLMCaller
 ) -> HumanChoice | None:
     """Turn a button press or free text into one of the offered options (or feedback)."""
+    q = current_question(q)
     ids = {o["id"] for o in q["options"]}
     text = _clean(reply.get("text"))
     option = reply.get("option")
